@@ -360,7 +360,7 @@ def main(argv=None):
             res = verify_web(client, out_dir, tag)
         else:
             raise ValueError(f'unknown backend: {args.single_backend}')
-        print(json.dumps(res, ensure_ascii=False))
+        print(json.dumps(res, ensure_ascii=True))
         return 0
 
     requested = [b.strip() for b in args.backends.split(',') if b.strip()]
@@ -408,7 +408,7 @@ def main(argv=None):
 
     report_path = out_dir / f'gui-verify-report-{tag}.json'
     report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
-    print(json.dumps(report, indent=2, ensure_ascii=False))
+    print(json.dumps(report, indent=2, ensure_ascii=True))
     return 0
 
 
