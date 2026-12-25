@@ -207,7 +207,7 @@ async function runSearch(){
 let cachedCat=null
 async function refreshAll(){
  try{
-  const [ident,plat,mesh,contrib,pol,att,el,pres,exSum,exCat]=await Promise.all([
+  const [ident,plat,mesh,contrib,pol,att,el,pres]=await Promise.all([
    getJson('/api/identity').catch(()=>null),
    getJson('/api/platform').catch(()=>null),
    getJson('/api/mesh').catch(()=>null),
@@ -216,9 +216,11 @@ async function refreshAll(){
    getJson('/api/attestations').catch(()=>null),
    getJson('/api/elephant').catch(()=>null),
    getJson('/api/preservation').catch(()=>null),
+  ])
+  const [exSum,exCat]=mesh?.height!=null?await Promise.all([
    getJson('/api/explorer/summary').catch(()=>null),
    getJson('/api/explorer/catalogs?limit=12').catch(()=>null),
-  ])
+  ]):[null,null]
   if(!cachedCat){cachedCat=await getJson('/api/catalog').catch(()=>null); if(cachedCat)renderSidebar(cachedCat.stats,cachedCat.rows)}
   kv($('generalGrid'),[
    ['知藏版本',ident?.payload?.version||'—'],

@@ -197,16 +197,17 @@ def _capture_tk_screenshot(app, dest: Path):
                 return {'file': dest.name, 'bytes': dest.stat().st_size, 'method': 'imagemagick-import'}
         except Exception:
             pass
-    if shutil.which('xwd') and shutil.which('convert'):
+    conv = shutil.which('magick') or shutil.which('convert')
+    if shutil.which('xwd') and conv:
         try:
             wid = hex(app.winfo_id())
             xwd = dest.with_suffix('.xwd')
             r1 = subprocess.run(['xwd', '-id', wid, '-out', str(xwd)], capture_output=True, timeout=10)
             if r1.returncode == 0:
-                r2 = subprocess.run(['convert', str(xwd), str(dest)], capture_output=True, timeout=10)
+                r2 = subprocess.run([conv, str(xwd), str(dest)], capture_output=True, timeout=10)
                 xwd.unlink(missing_ok=True)
                 if r2.returncode == 0 and dest.is_file() and dest.stat().st_size > 2000:
-                    return {'file': dest.name, 'bytes': dest.stat().st_size, 'method': 'xwd+convert'}
+                    return {'file': dest.name, 'bytes': dest.stat().st_size, 'method': f'xwd+{Path(conv).name}'}
         except Exception:
             pass
     try:
