@@ -3,6 +3,10 @@ name: Zhicang Cross-Platform Verification (v1.4.0)
 on:
   push:
     branches: [ main ]
+    paths-ignore:
+      - 'README.md'
+      - 'CHANGELOG.md'
+      - 'docs/**'
   workflow_dispatch:
 
 jobs:
