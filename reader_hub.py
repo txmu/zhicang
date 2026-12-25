@@ -47,9 +47,9 @@ import library
 import privacy
 
 OWNER = library.OWNER
-MAX_BOOK_READ_BYTES = 64 * 1024 * 1024
-MAX_COMIC_PAGE_BYTES = 16 * 1024 * 1024
-MAX_COMIC_PIXELS = 16_000_000
+MAX_BOOK_READ_BYTES = 256 * 1024 * 1024
+MAX_COMIC_PAGE_BYTES = 32 * 1024 * 1024
+MAX_COMIC_PIXELS = 32_000_000
 
 FORMAT_LABELS = {
     'application/epub+zip': 'EPUB',
@@ -600,7 +600,7 @@ def list_books(lib, query: str = '', locale: str = ''):
     """List library books enriched with format badges, localized bibliography, reading progress, and annotation counts."""
     formats = sync_books(lib)
     _personal(lib)
-    loc = i18n.normalize_locale(locale) if locale else ''
+    loc = i18n.normalize_locale(locale, data_dir=lib.root) if locale else ''
     rows = lib.all('select * from books order by rowid desc')
     q = (query or '').strip()
     matched_ids = None
@@ -654,7 +654,7 @@ def list_books(lib, query: str = '', locale: str = ''):
             'localized_metadata': fbody.get('localized_metadata', {}),
             'metadata_locale': disp.get('metadata_locale', 'default'),
             'format': mime,
-            'format_label': i18n.format_label(mime, loc or i18n.DEFAULT_LOCALE),
+            'format_label': i18n.format_label(mime, loc or i18n.DEFAULT_LOCALE, data_dir=lib.root),
             'readable': mime in READABLE_FORMATS,
             'progress': prog_rows.get(bid, {}),
             'bookmark_count': counts.get(bid, {}).get('bookmark', 0),
@@ -694,7 +694,7 @@ def _load_book_source(lib, book_id: str):
     formats = sync_books(lib)
     row = lib.one('select * from books where id=?', book_id)
     if row['size'] > MAX_BOOK_READ_BYTES:
-        raise ValueError('单文件超过 64 MiB 在线阅读上限，请导出本地打开')
+        raise ValueError('单文件超过 256 MiB 在线阅读上限，请导出本地打开')
     raw = lib.read(book_id)
     mime = formats.get(book_id) or sniff_format(raw, filename=row['title'])
     if mime == 'application/x-cbz':

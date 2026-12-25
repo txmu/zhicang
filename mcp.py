@@ -32,7 +32,7 @@ def respond(req):
         "ecosystem":"已集成的成熟开源工具与开放标准矩阵（Calibre/Zotero/BagIt/OPDS/Tor/I2P/RS纠删码/阅读器/Netnews等）",
         "newsgroups":"Ziokt Netnews 新闻组讨论空间列表、未读计数及回环 RFC 3977 NNTP 状态",
         "feeds":"原生 RSS 2.0 / Atom 1.0 / JSON Feed 1.1 / OPML 2.0 订阅源目录与外部匿名订阅列表",
-        "i18n":"多语言国际化资源目录与当前显示语种（zh-CN / zh-TW / en / ja）",
+        "i18n":"多语言国际化资源目录与可扩展外部语言包列表（内置 zh-CN/zh-TW/en/ja + 用户自定义 JSON 语言包）",
         "contribution":"本机 Save Anna 空间、任务和实际做种状态",
         "bt-policy":"当前 BT 限速、队列与可选 NAT 穿透策略",
         "attestations":"跨节点互证观测汇总（按对象独立计票，排除自证）",
@@ -78,7 +78,7 @@ def respond(req):
             if name == "i18n":
                 return dict(
                     type="object",
-                    properties={"lang": dict(type="string", enum=["zh-CN", "zh-TW", "en", "ja"])},
+                    properties={"lang": dict(type="string", maxLength=32)},
                     required=[],
                     additionalProperties=False,
                 )

@@ -8,9 +8,9 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
 
-MAX_SOURCE = capacity("LIBRARY_FORMATS_MAX_SOURCE", 16*1024*1024)
-MAX_EXPANDED = capacity("LIBRARY_FORMATS_MAX_EXPANDED", 32*1024*1024)
-MAX_MEMBER = capacity("LIBRARY_FORMATS_MAX_MEMBER", 4*1024*1024)
+MAX_SOURCE = capacity("LIBRARY_FORMATS_MAX_SOURCE", 128*1024*1024)
+MAX_EXPANDED = capacity("LIBRARY_FORMATS_MAX_EXPANDED", 256*1024*1024)
+MAX_MEMBER = capacity("LIBRARY_FORMATS_MAX_MEMBER", 32*1024*1024)
 
 IMAGE_EXTENSIONS={'.png','.jpg','.jpeg','.webp','.gif'}
 TEXT_EXTENSIONS={'.txt','.md','.markdown','.rst','.html','.xhtml','.htm','.text'}

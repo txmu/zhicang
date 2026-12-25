@@ -57,6 +57,52 @@ class ZhicangV13Tests(unittest.TestCase):
             self.assertEqual(b['current'], 'zh-TW')
             self.assertEqual(b['messages']['nav.library'], '圖書館 & 新聞群組')
 
+            # External community language packs (brand-new language + RTL support + partial fallback + template)
+            tpl = i18n.export_template('en', data_dir=td)
+            self.assertEqual(tpl['schema'], 'zhicang.locale-pack.v1')
+            self.assertIn('nav.library', tpl['messages'])
+
+            fr_res = i18n.install_pack(td, {
+                'locale': 'fr',
+                'name': 'Français',
+                'dir': 'ltr',
+                'fallback': 'en',
+                'author': 'Community',
+                'messages': {'nav.library': 'Bibliothèque & Forums', 'danger.0': 'Sans seeder'},
+            })
+            self.assertEqual(fr_res['locale'], 'fr')
+            self.assertEqual(i18n.t('nav.library', 'fr', data_dir=td), 'Bibliothèque & Forums')
+            # Untranslated key cleanly falls back to 'en'
+            self.assertEqual(i18n.t('btn.refresh', 'fr', data_dir=td), 'Refresh')
+
+            ar_res = i18n.install_pack(td, {
+                'locale': 'ar',
+                'name': 'العربية',
+                'dir': 'rtl',
+                'fallback': 'en',
+                'messages': {'nav.library': 'المكتبة والمنتديات'},
+            })
+            self.assertEqual(ar_res['dir'], 'rtl')
+            ar_bundle = i18n.bundle(td, locale='ar')
+            self.assertEqual(ar_bundle['dir'], 'rtl')
+            self.assertIn('fr', ar_bundle['supported'])
+            self.assertIn('ar', ar_bundle['supported'])
+            self.assertEqual(ar_bundle['external'], ['ar', 'fr'])
+
+            # Reject invalid/unsafe pack
+            with self.assertRaises(ValueError):
+                i18n.validate_pack({'locale': '../evil', 'messages': {'a': 'b'}})
+            i18n.remove_pack(td, 'fr')
+            self.assertNotIn('fr', i18n.bundle(td)['external'])
+
+    def test_01b_smashed_legacy_8mb_limits(self):
+        from ziokt import app_center, artifacts, library_formats, safefs
+        self.assertGreaterEqual(app_center.MAX_ARTIFACT, 256 * 1024 * 1024)
+        self.assertGreaterEqual(artifacts.MAX_ARTIFACT, 256 * 1024 * 1024)
+        self.assertGreaterEqual(library_formats.MAX_SOURCE, 128 * 1024 * 1024)
+        self.assertGreaterEqual(safefs.MAX_FILE, 64 * 1024 * 1024)
+        self.assertGreaterEqual(reader_hub.MAX_BOOK_READ_BYTES, 256 * 1024 * 1024)
+
     def test_02_xxe_and_zip_traversal_hardening(self):
         xxe = b'<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><rss><channel><title>&xxe;</title></channel></rss>'
         with self.assertRaises(ValueError):
@@ -316,6 +362,20 @@ class ZhicangV13Tests(unittest.TestCase):
 
                 opml_xml = run_cli('feeds', 'export', '--source', 'opml')
                 self.assertIn('<opml', opml_xml)
+
+                # CLI external i18n pack install / template / list / set / remove
+                tpl_json = json.loads(run_cli('i18n', 'template', '--base', 'en'))
+                self.assertEqual(tpl_json['schema'], 'zhicang.locale-pack.v1')
+                fr_file = Path(td) / 'fr.json'
+                fr_file.write_text(json.dumps({
+                    'locale': 'fr', 'name': 'Français', 'dir': 'ltr', 'fallback': 'en',
+                    'messages': {'cli.status_header': 'État du nœud Zhicang'},
+                }), encoding='utf-8')
+                inst_res = json.loads(run_cli('--json', 'i18n', 'install', str(fr_file)))
+                self.assertEqual(inst_res['locale'], 'fr')
+                fr_status = run_cli('--lang', 'fr', 'status')
+                self.assertIn('État du nœud Zhicang (fr)', fr_status)
+                run_cli('--json', 'i18n', 'remove', 'fr')
 
                 # Verify MCP v1.3.0 has 23 read-only tools including newsgroups, feeds, i18n
                 tools = {t['name'] for t in mcp.respond({'method': 'tools/list'})['tools']}

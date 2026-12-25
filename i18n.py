@@ -14,13 +14,23 @@ from ziokt import i18n as ziokt_i18n
 from ziokt.library_metadata import language as canonical_language
 
 SUPPORTED_LOCALES = ('zh-CN', 'zh-TW', 'en', 'ja')
+BUILTIN_LOCALES = SUPPORTED_LOCALES
 DEFAULT_LOCALE = 'zh-CN'
+MAX_PACK_BYTES = 512 * 1024
+MAX_EXTERNAL_PACKS = 64
 
 LOCALE_NAMES = {
     'zh-CN': '简体中文',
     'zh-TW': '繁體中文',
     'en': 'English',
     'ja': '日本語',
+}
+
+LOCALE_DIRECTIONS = {
+    'zh-CN': 'ltr',
+    'zh-TW': 'ltr',
+    'en': 'ltr',
+    'ja': 'ltr',
 }
 
 MESSAGES = {
@@ -470,7 +480,152 @@ MIME_TO_FMT_KEY = {
 }
 
 
-def normalize_locale(raw: str | None) -> str:
+def _pack_dirs(data_dir=None) -> list[Path]:
+    dirs = [Path(__file__).resolve().parent / 'locales']
+    if data_dir is not None:
+        dirs.append(Path(data_dir) / 'locales')
+    env_dir = os.getenv('ZC_LOCALES_DIR', '').strip()
+    if env_dir:
+        dirs.append(Path(env_dir).expanduser())
+    return dirs
+
+
+def validate_pack(raw_pack: dict) -> dict:
+    """Validate an external community JSON language pack (BCP-47 tag, LTR/RTL dir, bounded messages)."""
+    if not isinstance(raw_pack, dict):
+        raise ValueError('language pack must be a JSON object')
+    loc_raw = raw_pack.get('locale')
+    if not isinstance(loc_raw, str) or not loc_raw.strip():
+        raise ValueError('language pack requires a BCP-47 "locale" tag')
+    locale = canonical_language(loc_raw.strip().replace('_', '-'))
+    name = raw_pack.get('name') or locale
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 64 or '\x00' in name:
+        raise ValueError('invalid language pack name')
+    direction = str(raw_pack.get('dir') or 'ltr').strip().lower()
+    if direction not in ('ltr', 'rtl'):
+        raise ValueError('language pack "dir" must be "ltr" or "rtl"')
+    fallback_raw = str(raw_pack.get('fallback') or 'en').strip()
+    fallback = canonical_language(fallback_raw.replace('_', '-')) if fallback_raw else 'en'
+    author = str(raw_pack.get('author') or '').strip()[:120]
+    msgs = raw_pack.get('messages')
+    if not isinstance(msgs, dict) or not msgs or len(msgs) > 2000:
+        raise ValueError('language pack requires non-empty "messages" dict (<= 2000 keys)')
+    clean_msgs = {}
+    for k, v in msgs.items():
+        if not isinstance(k, str) or not 1 <= len(k) <= 128 or '\x00' in k:
+            raise ValueError(f'invalid message key: {k!r}')
+        if not isinstance(v, str) or len(v) > 2048 or '\x00' in v:
+            raise ValueError(f'invalid message value for key: {k}')
+        clean_msgs[k] = v
+    encoded_size = len(json.dumps(clean_msgs, ensure_ascii=False).encode('utf-8'))
+    if encoded_size > MAX_PACK_BYTES:
+        raise ValueError('language pack exceeds 512 KiB budget')
+    return {
+        'schema': 'zhicang.locale-pack.v1',
+        'locale': locale,
+        'name': name.strip(),
+        'dir': direction,
+        'fallback': fallback,
+        'author': author,
+        'messages': clean_msgs,
+    }
+
+
+def load_external_packs(data_dir=None) -> dict[str, dict]:
+    """Discover and validate external JSON language packs from built-in/data/env locales directories."""
+    packs: dict[str, dict] = {}
+    for d in _pack_dirs(data_dir):
+        if not d.is_dir() or d.is_symlink():
+            continue
+        for p in sorted(d.glob('*.json')):
+            if len(packs) >= MAX_EXTERNAL_PACKS:
+                break
+            if p.is_symlink() or not p.is_file():
+                continue
+            try:
+                if p.stat().st_size > MAX_PACK_BYTES:
+                    continue
+                doc = json.loads(p.read_text(encoding='utf-8'))
+                if 'locale' not in doc:
+                    doc['locale'] = p.stem
+                pack = validate_pack(doc)
+                pack['source_file'] = str(p)
+                packs[pack['locale']] = pack
+            except Exception:
+                continue
+    return packs
+
+
+def _merged_catalog(data_dir=None):
+    names = dict(LOCALE_NAMES)
+    directions = dict(LOCALE_DIRECTIONS)
+    catalog = {k: dict(v) for k, v in MESSAGES.items()}
+    fallbacks = {k: 'en' for k in MESSAGES}
+    ext = load_external_packs(data_dir)
+    for loc, pack in ext.items():
+        names[loc] = pack['name']
+        directions[loc] = pack['dir']
+        fallbacks[loc] = pack['fallback']
+        base_fb = catalog.get(pack['fallback'], catalog.get('en', catalog[DEFAULT_LOCALE]))
+        merged = dict(catalog.get(loc, base_fb))
+        merged.update(pack['messages'])
+        catalog[loc] = merged
+    ordered = list(BUILTIN_LOCALES) + sorted(loc for loc in catalog if loc not in BUILTIN_LOCALES)
+    return tuple(ordered), names, directions, catalog, ext
+
+
+def available_locales(data_dir=None) -> tuple[tuple[str, ...], dict[str, str], dict[str, str], list[str]]:
+    ordered, names, directions, _cat, ext = _merged_catalog(data_dir)
+    return ordered, names, directions, sorted(ext.keys())
+
+
+def install_pack(data_dir, raw_pack: dict) -> dict:
+    """Validate and persist an external JSON language pack under {data_dir}/locales/{locale}.json."""
+    pack = validate_pack(raw_pack)
+    dest_dir = Path(data_dir) / 'locales'
+    dest_dir.mkdir(mode=0o755, parents=True, exist_ok=True)
+    target = dest_dir / f"{pack['locale']}.json"
+    tmp = target.with_suffix('.tmp')
+    tmp.write_text(json.dumps(pack, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    tmp.replace(target)
+    return {
+        'installed': True,
+        'locale': pack['locale'],
+        'name': pack['name'],
+        'dir': pack['dir'],
+        'key_count': len(pack['messages']),
+        'path': str(target),
+    }
+
+
+def remove_pack(data_dir, locale_tag: str) -> dict:
+    """Remove an externally installed language pack from {data_dir}/locales/."""
+    canon = canonical_language(str(locale_tag).strip().replace('_', '-'))
+    target = Path(data_dir) / 'locales' / f'{canon}.json'
+    if not target.is_file():
+        raise FileNotFoundError(f'external language pack not found: {canon}')
+    target.unlink()
+    return {'removed': canon, 'builtin_retained': canon in BUILTIN_LOCALES}
+
+
+def export_template(base_locale: str = 'en', data_dir=None) -> dict:
+    """Export a complete JSON translation pack template for community contributors."""
+    ordered, _names, _dirs, catalog, _ext = _merged_catalog(data_dir)
+    base = normalize_locale(base_locale, data_dir=data_dir)
+    base_msgs = catalog.get(base, catalog['en'])
+    return {
+        'schema': 'zhicang.locale-pack.v1',
+        'locale': 'xx-YY',
+        'name': 'Your Language Name',
+        'dir': 'ltr',
+        'fallback': base,
+        'author': 'Community Translator',
+        'notes': 'Replace "locale" with a valid BCP-47 tag (e.g. fr, de, es, ko, ru, ar), translate "messages", and place in <data_dir>/locales/<tag>.json or import via /library or zhicang-cli i18n install.',
+        'messages': dict(sorted(base_msgs.items())),
+    }
+
+
+def normalize_locale(raw: str | None, data_dir=None) -> str:
     if not raw or not isinstance(raw, str):
         return DEFAULT_LOCALE
     token = raw.strip().split(',')[0].split(';')[0].split('.')[0].replace('_', '-')
@@ -480,7 +635,13 @@ def normalize_locale(raw: str | None) -> str:
         canon = canonical_language(token)
     except ValueError:
         canon = token
+    ordered, _names, _dirs, _cat, _ext = _merged_catalog(data_dir)
+    if canon in ordered:
+        return canon
     low = canon.lower()
+    for candidate in ordered:
+        if candidate.lower() == low:
+            return candidate
     if low in ('zh-tw', 'zh-hk', 'zh-mo', 'zh-hant'):
         return 'zh-TW'
     if low.startswith('zh'):
@@ -489,7 +650,11 @@ def normalize_locale(raw: str | None) -> str:
         return 'ja'
     if low.startswith('en'):
         return 'en'
-    return canon if canon in SUPPORTED_LOCALES else DEFAULT_LOCALE
+    primary = low.split('-')[0]
+    for candidate in ordered:
+        if candidate.lower().split('-')[0] == primary:
+            return candidate
+    return DEFAULT_LOCALE
 
 
 def locale_path(data_dir) -> Path:
@@ -499,40 +664,42 @@ def locale_path(data_dir) -> Path:
 def load_locale(data_dir=None, accept_language: str = '') -> str:
     env_lang = os.getenv('ZC_LANG', '').strip()
     if env_lang:
-        return normalize_locale(env_lang)
+        return normalize_locale(env_lang, data_dir=data_dir)
     if data_dir is not None:
         p = locale_path(data_dir)
         if p.is_file():
             try:
                 doc = json.loads(p.read_text(encoding='utf-8'))
                 if doc.get('locale'):
-                    return normalize_locale(doc['locale'])
+                    return normalize_locale(doc['locale'], data_dir=data_dir)
             except (OSError, ValueError):
                 pass
     if accept_language:
-        return normalize_locale(accept_language)
+        return normalize_locale(accept_language, data_dir=data_dir)
     return DEFAULT_LOCALE
 
 
 def save_locale(data_dir, locale: str) -> dict:
-    norm = normalize_locale(locale)
+    norm = normalize_locale(locale, data_dir=data_dir)
+    _ordered, names, dirs, _cat, _ext = _merged_catalog(data_dir)
     p = locale_path(data_dir)
     p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     tmp = p.with_suffix('.tmp')
     tmp.write_text(json.dumps({'locale': norm}, separators=(',', ':')), encoding='utf-8')
     tmp.replace(p)
-    return {'locale': norm, 'name': LOCALE_NAMES[norm]}
+    return {'locale': norm, 'name': names.get(norm, norm), 'dir': dirs.get(norm, 'ltr')}
 
 
-def t(key: str, locale: str = DEFAULT_LOCALE, **kwargs) -> str:
-    loc = normalize_locale(locale)
-    table = MESSAGES.get(loc, MESSAGES[DEFAULT_LOCALE])
+def t(key: str, locale: str = DEFAULT_LOCALE, data_dir=None, **kwargs) -> str:
+    loc = normalize_locale(locale, data_dir=data_dir)
+    _ordered, _names, _dirs, catalog, _ext = _merged_catalog(data_dir)
+    table = catalog.get(loc, catalog[DEFAULT_LOCALE])
     val = table.get(key)
     if val is None:
         if loc in ziokt_i18n.LOCALES and key in ziokt_i18n.MESSAGES.get(loc, {}):
             val = ziokt_i18n.translate(key, loc)
         else:
-            val = MESSAGES['en'].get(key, MESSAGES[DEFAULT_LOCALE].get(key, key))
+            val = catalog['en'].get(key, catalog[DEFAULT_LOCALE].get(key, key))
     if kwargs:
         try:
             return val.format(**kwargs)
@@ -541,22 +708,28 @@ def t(key: str, locale: str = DEFAULT_LOCALE, **kwargs) -> str:
     return val
 
 
-def format_label(mime: str, locale: str = DEFAULT_LOCALE) -> str:
-    return t(MIME_TO_FMT_KEY.get(mime, 'fmt.file'), locale)
+def format_label(mime: str, locale: str = DEFAULT_LOCALE, data_dir=None) -> str:
+    return t(MIME_TO_FMT_KEY.get(mime, 'fmt.file'), locale, data_dir=data_dir)
 
 
-def danger_labels(locale: str = DEFAULT_LOCALE) -> tuple[str, str, str, str]:
-    loc = normalize_locale(locale)
-    return (t('danger.0', loc), t('danger.1', loc), t('danger.2', loc), t('danger.3', loc))
+def danger_labels(locale: str = DEFAULT_LOCALE, data_dir=None) -> tuple[str, str, str, str]:
+    loc = normalize_locale(locale, data_dir=data_dir)
+    return (t('danger.0', loc, data_dir), t('danger.1', loc, data_dir), t('danger.2', loc, data_dir), t('danger.3', loc, data_dir))
 
 
 def bundle(data_dir=None, locale: str = '', accept_language: str = '') -> dict:
-    cur = normalize_locale(locale) if locale else load_locale(data_dir, accept_language=accept_language)
+    ordered, names, directions, catalog, ext = _merged_catalog(data_dir)
+    cur = normalize_locale(locale, data_dir=data_dir) if locale else load_locale(data_dir, accept_language=accept_language)
     return {
         'schema': 'zhicang.i18n.v1',
         'current': cur,
-        'supported': list(SUPPORTED_LOCALES),
-        'names': LOCALE_NAMES,
-        'messages': MESSAGES[cur],
-        'all_messages': MESSAGES,
+        'dir': directions.get(cur, 'ltr'),
+        'supported': list(ordered),
+        'builtin': list(BUILTIN_LOCALES),
+        'external': sorted(ext.keys()),
+        'names': names,
+        'directions': directions,
+        'locales_dir': str(Path(data_dir) / 'locales') if data_dir is not None else '',
+        'messages': catalog[cur],
+        'all_messages': catalog,
     }

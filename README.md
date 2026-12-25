@@ -11,7 +11,8 @@
   - 复用 `ziokt.content_feeds` 原生输出 `/feeds/{all,library,netnews}.{atom,rss,json}`（支持 `?group=` 按新闻组订阅）及 `/feeds/subscriptions.opml`；内置外部 RSS/Atom/JSON 订阅阅读器，默认强制经 `privacy.fetch_url`（Tor / I2P / SOCKS5 防泄露路由）拉取并严格拦截 XML `DOCTYPE`/`ENTITY` 外部实体。
 - **全客户端覆盖（CLI + Web `/library` & `/desktop` + 原生 Qt6 + 原生 Tk）与四语种 i18n（`i18n.py`）**：
   - 新增全功能命令行客户端 `cli.py`（涵盖 `status`、`search`、`library`、`news`、`feeds`、`i18n`）。
-  - 全端（CLI `--lang`、Web `/` & `/library` & `/desktop`、Qt6 `gui_qt.py`、Tk `gui_tk.py`）支持 **简体中文（`zh-CN`）、繁體中文（`zh-TW`）、English（`en`）、日本語（`ja`）** 实时切换；MCP 只读工具扩充至 **23 项**（新增 `newsgroups`、`feeds`、`i18n`）。
+  - 全端（CLI `--lang`、Web `/` & `/library` & `/desktop`、Qt6 `gui_qt.py`、Tk `gui_tk.py`）支持 **简体中文（`zh-CN`）、繁體中文（`zh-TW`）、English（`en`）、日本語（`ja`）** 实时切换，并开放**外部可扩展 JSON 语言包体系**（支持 `{data_dir}/locales/*.json`、`ZC_LOCALES_DIR`、`/api/i18n/template` 模板导出、Web `+i18n` 与 `cli.py i18n install/remove` 动态扩展任意 BCP-47 语种及 `ltr`/`rtl` 排版方向）；MCP 只读工具扩充至 **23 项**（新增 `newsgroups`、`feeds`、`i18n`）。
+- **彻底打破陈旧 8 MiB / 16 MiB 单件体积限制**：依托 Ziokt 原生 CDC/Merkle 分块存储与 `capacity(...)` 策略，将 `app_center.MAX_ARTIFACT` 与 `artifacts.MAX_ARTIFACT` 默认提升至 **256 MiB**、`library_formats.MAX_SOURCE` 提升至 **128 MiB**、`safefs.MAX_FILE` 提升至 **64 MiB**、`reader_hub.MAX_BOOK_READ_BYTES` 提升至 **256 MiB**（均可通过 `ZIOKT_*` 环境变量按需调整）。
 
 ### 1.2.0 新增：默认反溯源保护、多验证者联邦治理、四端完整 Ziokt 实例、Elephant RS(4,2) 与大众搬运工具
 

@@ -10,7 +10,7 @@ import stat
 from .protocol import ProtocolError, encoded, secure_read, strict_json, make_private
 from .security import verify
 
-MAX_ARTIFACT = capacity("ARTIFACTS_MAX_ARTIFACT", 64 * 1024 * 1024)
+MAX_ARTIFACT = capacity("ARTIFACTS_MAX_ARTIFACT", 256 * 1024 * 1024)
 
 
 class ArtifactStore:

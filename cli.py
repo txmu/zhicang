@@ -34,7 +34,7 @@ def main(argv=None) -> int:
     ap.add_argument('--url', default='', help='Zhicang daemon URL (default http://127.0.0.1:8791)')
     ap.add_argument('--key', default='', help='Admin key (auto-detected from local data_dir if omitted)')
     ap.add_argument('--data-dir', default=os.getenv('ZC_DATA', ''), help='Local Zhicang data directory')
-    ap.add_argument('--lang', choices=i18n.SUPPORTED_LOCALES, default='', help='Display locale (zh-CN, zh-TW, en, ja)')
+    ap.add_argument('--lang', default='', help='Display locale (built-in zh-CN/zh-TW/en/ja or any external BCP-47 pack)')
     ap.add_argument('--json', action='store_true', help='Output raw JSON')
 
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -161,24 +161,33 @@ def main(argv=None) -> int:
     pf_unsub = fsub.add_parser('unsubscribe', help='Remove an external feed subscription')
     pf_unsub.add_argument('id')
 
-    # i18n command
-    p_i18n = sub.add_parser('i18n', help='Inspect or switch display locale (zh-CN, zh-TW, en, ja)')
-    p_i18n.add_argument('set_locale', nargs='?', default='', help='Optional locale to persist')
+    # i18n command (extensible community language packs)
+    p_i18n = sub.add_parser('i18n', help='Inspect, switch, export template, or install/remove external i18n language packs')
+    isub = p_i18n.add_subparsers(dest='i18n_cmd', required=False)
+    isub.add_parser('list', help='List all built-in and external language packs')
+    pi_set = isub.add_parser('set', help='Switch active locale (built-in or external pack)')
+    pi_set.add_argument('locale')
+    pi_tpl = isub.add_parser('template', help='Export JSON translation template for creating a new language pack')
+    pi_tpl.add_argument('--base', default='en')
+    pi_inst = isub.add_parser('install', help='Install an external community JSON language pack')
+    pi_inst.add_argument('pack_file', type=Path)
+    pi_rm = isub.add_parser('remove', help='Remove an externally installed language pack')
+    pi_rm.add_argument('locale')
 
     args = ap.parse_args(argv)
     client = _make_client(args)
     data_dir = Path(args.data_dir).expanduser().resolve() if args.data_dir else platform_compat.default_data_dir()
-    loc = i18n.normalize_locale(args.lang) if args.lang else i18n.load_locale(data_dir)
+    loc = i18n.normalize_locale(args.lang, data_dir=data_dir) if args.lang else i18n.load_locale(data_dir)
 
     if args.cmd == 'status':
         snap = client.snapshot()
-        c1, c2, c3 = gc.status_bar_summary(snap, locale=loc)
-        _out(snap, args.json, lambda _s: print(f"=== {i18n.t('cli.status_header', loc)} ({loc}) ===\n{c1}\n{c2}\n{c3}"))
+        c1, c2, c3 = gc.status_bar_summary(snap, locale=loc, data_dir=data_dir)
+        _out(snap, args.json, lambda _s: print(f"=== {i18n.t('cli.status_header', loc, data_dir=data_dir)} ({loc}) ===\n{c1}\n{c2}\n{c3}"))
         return 0
 
     if args.cmd == 'search':
         res = client.search(query=args.query, source=args.source, level=args.level, limit=args.limit)
-        dlabels = i18n.danger_labels(loc)
+        dlabels = i18n.danger_labels(loc, data_dir=data_dir)
 
         def fmt_search(d):
             for r in d.get('results', []):
@@ -195,7 +204,7 @@ def main(argv=None) -> int:
             res = client._post('/api/reader', {'op': 'books', 'q': args.query, 'locale': loc}, auth=True)
 
             def fmt_books(d):
-                print(f"=== {i18n.t('cli.books_header', loc)} ({d['count']}) ===")
+                print(f"=== {i18n.t('cli.books_header', loc, data_dir=data_dir)} ({d['count']}) ===")
                 for b in d.get('books', []):
                     pct = b.get('progress', {}).get('percent', 0)
                     print(f"- [{b['format_label']}] {b.get('display_title') or b['title']} ({gc.format_bytes(b['size'])}) id={b['id'][:16]}… prog={pct}% bm={b['bookmark_count']} notes={b['note_count']}")
@@ -244,7 +253,7 @@ def main(argv=None) -> int:
             res = client._get('/api/news/groups')
 
             def fmt_groups(d):
-                print(f"=== {i18n.t('cli.news_header', loc)} ===")
+                print(f"=== {i18n.t('cli.news_header', loc, data_dir=data_dir)} ===")
                 for g in d.get('groups', []):
                     print(f"- {g['name']} (articles={g['count']}, unread={g['unread']}): {g['description']}")
 
@@ -313,10 +322,18 @@ def main(argv=None) -> int:
         return 0
 
     if args.cmd == 'i18n':
-        if args.set_locale:
-            _out(client._post('/api/i18n', {'locale': args.set_locale}, auth=True), args.json)
-        else:
+        ic = args.i18n_cmd or 'list'
+        if ic == 'list':
             _out(client._get(f'/api/i18n?lang={loc}'), args.json)
+        elif ic == 'set':
+            _out(client._post('/api/i18n', {'locale': args.locale}, auth=True), args.json)
+        elif ic == 'template':
+            _out(client._get(f'/api/i18n/template?base={args.base}'), True)
+        elif ic == 'install':
+            pack = json.loads(args.pack_file.read_text(encoding='utf-8'))
+            _out(client._post('/api/i18n', {'op': 'install_pack', 'pack': pack}, auth=True), args.json)
+        elif ic == 'remove':
+            _out(client._post('/api/i18n', {'op': 'remove_pack', 'locale': args.locale}, auth=True), args.json)
         return 0
 
     return 0

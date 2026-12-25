@@ -247,7 +247,10 @@ async function postJson(u,d,auth=false){
 async function applyLang(lang){
  try{
   const b=await getJson('/api/i18n?lang='+encodeURIComponent(lang))
-  curLang=b.current;$('langSel').value=curLang;localStorage.setItem('zc_lang',curLang);document.documentElement.lang=curLang
+  curLang=b.current
+  const sel=$('langSel');sel.replaceChildren()
+  for(const code of (b.supported||['zh-CN','zh-TW','en','ja']))sel.add(new Option((b.names&&b.names[code])||code,code))
+  sel.value=curLang;localStorage.setItem('zc_lang',curLang);document.documentElement.lang=curLang;document.documentElement.dir=b.dir||'ltr'
   i18nMap=b.messages||{}
   labels=[i18nMap['danger.0']||'零做种',i18nMap['danger.1']||'濒危',i18nMap['danger.2']||'勉强',i18nMap['danger.3']||'健康']
   document.querySelectorAll('[data-i18n]').forEach(el=>{const k=el.dataset.i18n;if(i18nMap[k])el.textContent=i18nMap[k]})

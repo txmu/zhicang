@@ -359,7 +359,12 @@ class Server(BaseHTTPRequestHandler):
                     return self.reply(privacy.status(root))
                 return self.reply(privacy.save(d, data_dir=root))
             if action == "i18n":
-                if not d or "locale" not in d:
+                op = d.get("op", "")
+                if op == "install_pack":
+                    return self.reply(i18n.install_pack(root, d["pack"]))
+                if op == "remove_pack":
+                    return self.reply(i18n.remove_pack(root, d["locale"]))
+                if op == "list" or (not op and "locale" not in d):
                     return self.reply(i18n.bundle(root))
                 return self.reply(i18n.save_locale(root, d["locale"]))
             if action == "reader":
@@ -597,12 +602,25 @@ class Server(BaseHTTPRequestHandler):
         if BASE and self.path.startswith(BASE+"/"):self.path=self.path[len(BASE):]
         if self.path in ("/api/health","/health"):self.path="/health"
         clean_p = self.path.split("?")[0]
-        if remote and clean_p not in ("/","/health","/opds","/api/identity","/api/stats","/api/history","/api/catalog","/api/mesh","/api/contribution","/api/attestations","/api/bt-policy","/api/swarmholler","/api/platform","/api/privacy","/api/governance","/api/i18n"):
+        if remote and clean_p not in ("/","/health","/opds","/api/identity","/api/stats","/api/history","/api/catalog","/api/mesh","/api/contribution","/api/attestations","/api/bt-policy","/api/swarmholler","/api/platform","/api/privacy","/api/governance","/api/i18n","/api/i18n/template"):
             return self.send_error(404)
         if clean_p == "/api/i18n":
             from urllib.parse import urlsplit, parse_qs
             qs = parse_qs(urlsplit(self.path).query)
             return self.reply(i18n.bundle(None if remote else root, locale=qs.get("lang", [""])[0], accept_language=self.headers.get("Accept-Language", "")))
+        if clean_p == "/api/i18n/template":
+            from urllib.parse import urlsplit, parse_qs
+            qs = parse_qs(urlsplit(self.path).query)
+            tpl = i18n.export_template(base_locale=qs.get("base", ["en"])[0], data_dir=None if remote else root)
+            raw_tpl = (json.dumps(tpl, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="zhicang-locale-template.json"')
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(raw_tpl)))
+            self.end_headers()
+            self.wfile.write(raw_tpl)
+            return
         if self.path=="/api/platform":return self.reply(platform_compat.capabilities(Path(__file__).resolve().parent))
         if self.path=="/api/privacy":
             st = privacy.status(root)

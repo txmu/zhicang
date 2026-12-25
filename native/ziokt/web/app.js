@@ -99,7 +99,7 @@ $('refresh').onclick=()=>select(domain).catch(error=>feedback(error.message,true
 $('publish').onsubmit=async event=>{event.preventDefault();$('submit').disabled=true;feedback('正在签名保存…');
  try{
  const body={};for(const key of Object.keys(apps[domain].fields))body[key]=$('field-'+key).value;
- if(domain==='files'||domain==='packages'){const file=$('upload').files[0];if(!file||file.size>8388608)throw Error('请选择最多 8 MiB 的文件');const response=await fetch('/api/file-upload',{method:'POST',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/octet-stream'},body:file});const result=await response.json();if(!response.ok)throw Error(result.error||'上传失败');Object.assign(body,result);}
+ if(domain==='files'||domain==='packages'){const file=$('upload').files[0];if(!file||file.size>67108864)throw Error('请选择最多 64 MiB 的文件');const response=await fetch('/api/file-upload',{method:'POST',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/octet-stream'},body:file});const result=await response.json();if(!response.ok)throw Error(result.error||'上传失败');Object.assign(body,result);}
  const key=$('object-key').value;
  if(domain==='mail')await api('/api/mail-send',{...body,key});
  else await api('/api/publish',{domain,key,body,parents:null,deleted:false});

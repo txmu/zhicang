@@ -52,6 +52,7 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.client = client
         self.locale = i18n.load_locale()
+        self.remote_i18n = {}
         self.dark = False
         self.filter_level = 'all'
         self.filter_kind = 'all'
@@ -84,7 +85,7 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
         self.run_search()
 
     def _tr(self, key: str) -> str:
-        return i18n.t(key, self.locale)
+        return self.remote_i18n.get(key) or i18n.t(key, self.locale)
 
     def _build_toolbar(self):
         tb = self.addToolBar('Main')
@@ -460,6 +461,10 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
 
     def _on_lang_changed(self):
         self.locale = self.lang_box.currentData() or i18n.DEFAULT_LOCALE
+        try:
+            self.remote_i18n = (self.client.i18n_bundle(self.locale) or {}).get('messages', {})
+        except Exception:
+            self.remote_i18n = {}
         if self.client.admin_key:
             threading.Thread(target=lambda: self._safe_bg(lambda: self.client.save_locale(self.locale)), daemon=True).start()
         self.apply_locale()
@@ -505,6 +510,12 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
 
     def _apply_snapshot(self, snap):
         self.last_snap = snap
+        ib = snap.get('i18n') or {}
+        if ib.get('supported'):
+            existing = {self.lang_box.itemData(i) for i in range(self.lang_box.count())}
+            for code in ib['supported']:
+                if code not in existing:
+                    self.lang_box.addItem((ib.get('names') or {}).get(code, code), code)
         c1, c2, c3 = gc.status_bar_summary(snap, locale=self.locale)
         self.sb_left.setText(c1)
         self.sb_mid.setText(c2)

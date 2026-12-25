@@ -122,7 +122,7 @@ jobs:
               DISPLAY=:99 python3 ci_verify_gui.py --backends tk --out-dir gui-artifacts
             else
               echo "FreeBSD system OpenSSL lacks ML-DSA-65; running unit tests + native Tk GUI E2E on Xvfb with local mock API"
-              python3 -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 test_v13.ZhicangV13Tests.test_01_i18n_catalog_completeness_and_persistence test_v13.ZhicangV13Tests.test_02_xxe_and_zip_traversal_hardening test_v13.ZhicangV13Tests.test_03_multiformat_reader_epub_pdf_cbz_md_html_ziptext test_v13.ZhicangV13Tests.test_04_encrypted_personal_library_and_multilingual_bibliography test_v13.ZhicangV13Tests.test_05_netnews_threading_nntp_rfc3977_and_feeds -v
+              python3 -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 test_v13.ZhicangV13Tests.test_01_i18n_catalog_completeness_and_persistence test_v13.ZhicangV13Tests.test_01b_smashed_legacy_8mb_limits test_v13.ZhicangV13Tests.test_02_xxe_and_zip_traversal_hardening test_v13.ZhicangV13Tests.test_03_multiformat_reader_epub_pdf_cbz_md_html_ziptext test_v13.ZhicangV13Tests.test_04_encrypted_personal_library_and_multilingual_bibliography test_v13.ZhicangV13Tests.test_05_netnews_threading_nntp_rfc3977_and_feeds -v
               DISPLAY=:99 python3 - <<'PY'
             import base64, http.server, json, threading
             from pathlib import Path

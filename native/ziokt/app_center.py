@@ -26,8 +26,9 @@ from urllib.parse import urlsplit
 import zipfile
 
 import io
+from .capacity import capacity
 from .gateway_store import Store, MAX_CHUNK
-MAX_ARTIFACT = 64 << 20
+MAX_ARTIFACT = capacity("APP_CENTER_MAX_ARTIFACT", 256 << 20)
 MAX_ARTIFACT_JSON = 4 * ((MAX_ARTIFACT + 2) // 3) + (1 << 20)
 from .protocol import encoded, strict_json
 from .social_identity import APPS as SOCIAL_APPS, digest, identity, verify_proof
@@ -601,7 +602,7 @@ class AppCenter:
             raise ValueError(f"local artifact package not found: {art_p}")
         art_bytes = self._read_package(art_p)
         if not 1 <= len(art_bytes) <= MAX_ARTIFACT:
-            raise ValueError("artifact size out of allowed bounds (1..64 MiB)")
+            raise ValueError(f"artifact size out of allowed bounds (1..{MAX_ARTIFACT // (1 << 20)} MiB)")
         artifact_digest = hashlib.sha256(art_bytes).hexdigest()
 
         manifest_digest = "local-import-" + artifact_digest[:16]

@@ -28,10 +28,10 @@ def format_bytes(n):
     return f'{v:.2f} TiB'
 
 
-def format_speed_kib(kib, locale='zh-CN'):
+def format_speed_kib(kib, locale='zh-CN', data_dir=None):
     n = int(kib or 0)
     if n <= 0:
-        return i18n.t('sb.unlimited', locale)
+        return i18n.t('sb.unlimited', locale, data_dir=data_dir)
     if n >= 1024:
         return f'{n / 1024:.2f} MiB/s'
     return f'{n} KiB/s'
@@ -80,9 +80,9 @@ def sidebar_counts(stats, rows=None, locale='zh-CN'):
     }
 
 
-def status_bar_summary(snap, locale='zh-CN'):
+def status_bar_summary(snap, locale='zh-CN', data_dir=None):
     """Build concise localized qBittorrent-style status bar segments from a full snapshot."""
-    loc = i18n.normalize_locale(locale)
+    loc = i18n.normalize_locale(locale, data_dir=data_dir)
     mesh = snap.get('mesh') or {}
     ch = snap.get('chain_status') or {}
     pol = snap.get('bt_policy') or {}
@@ -97,27 +97,27 @@ def status_bar_summary(snap, locale='zh-CN'):
     chain_txt = (
         f"{chain_name} #{height}"
         f" · DHT {mesh.get('dht', 0)}"
-        f" · {i18n.t('sb.history_seeds', loc)} {mesh.get('history_seeding', 0)}/{mesh.get('history_tracked', 0)}"
-        if height is not None else i18n.t('sb.unsynced', loc)
+        f" · {i18n.t('sb.history_seeds', loc, data_dir=data_dir)} {mesh.get('history_seeding', 0)}/{mesh.get('history_tracked', 0)}"
+        if height is not None else i18n.t('sb.unsynced', loc, data_dir=data_dir)
     )
 
     transport = route.get('transport', 'blocked')
     if route.get('blocked'):
-        shield = i18n.t('sb.shield_blocked', loc)
+        shield = i18n.t('sb.shield_blocked', loc, data_dir=data_dir)
     elif transport == 'tor_socks5':
-        shield = i18n.t('sb.shield_tor', loc)
+        shield = i18n.t('sb.shield_tor', loc, data_dir=data_dir)
     elif transport == 'i2p':
-        shield = i18n.t('sb.shield_i2p', loc)
+        shield = i18n.t('sb.shield_i2p', loc, data_dir=data_dir)
     elif transport == 'socks5':
-        shield = i18n.t('sb.shield_socks5', loc)
+        shield = i18n.t('sb.shield_socks5', loc, data_dir=data_dir)
     else:
-        shield = i18n.t('sb.shield_clear', loc)
+        shield = i18n.t('sb.shield_clear', loc, data_dir=data_dir)
 
     att_key = f"att.{att.get('status')}" if att.get('status') in ('cross_verified', 'single_witness', 'unverified') else 'att.unverified'
-    att_label = i18n.t(att_key, loc)
+    att_label = i18n.t(att_key, loc, data_dir=data_dir)
     rs_txt = f"RS({el.get('rs_data_shards', 4)}+{el.get('rs_parity_shards', 2)}) #{el.get('shard_count', 0)}"
-    mid_txt = f"{shield} · {plat.get('system', platform_compat.SYSTEM)}/{plat.get('machine', '')} · {att_label} · {rs_txt} · {i18n.t('sb.free', loc)} {format_bytes(el.get('free_bytes', 0))}"
-    rate_txt = f"{i18n.t('sb.rate', loc)} ↑{format_speed_kib(pol.get('upload_limit_kib'), loc)} ↓{format_speed_kib(pol.get('download_limit_kib'), loc)} · {i18n.t('sb.stall_retry', loc)} {pol.get('stall_retry_seconds', 600)}s"
+    mid_txt = f"{shield} · {plat.get('system', platform_compat.SYSTEM)}/{plat.get('machine', '')} · {att_label} · {rs_txt} · {i18n.t('sb.free', loc, data_dir=data_dir)} {format_bytes(el.get('free_bytes', 0))}"
+    rate_txt = f"{i18n.t('sb.rate', loc, data_dir=data_dir)} ↑{format_speed_kib(pol.get('upload_limit_kib'), loc, data_dir=data_dir)} ↓{format_speed_kib(pol.get('download_limit_kib'), loc, data_dir=data_dir)} · {i18n.t('sb.stall_retry', loc, data_dir=data_dir)} {pol.get('stall_retry_seconds', 600)}s"
     return chain_txt, mid_txt, rate_txt
 
 

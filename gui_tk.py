@@ -16,6 +16,7 @@ class ZhicangTkApp(tk.Tk):
         super().__init__()
         self.client = client
         self.locale = i18n.load_locale()
+        self.remote_i18n = {}
         self.filter_level = 'all'
         self.filter_kind = 'all'
         self.filter_source = ''
@@ -48,7 +49,7 @@ class ZhicangTkApp(tk.Tk):
         self.after(8000, self._tick)
 
     def _tr(self, key: str) -> str:
-        return i18n.t(key, self.locale)
+        return self.remote_i18n.get(key) or i18n.t(key, self.locale)
 
     def _build_toolbar(self):
         tb = ttk.Frame(self, padding=4)
@@ -69,9 +70,9 @@ class ZhicangTkApp(tk.Tk):
             self.tb_btns[key] = btn
 
         self.lang_var = tk.StringVar(value=self.locale)
-        lang_cb = ttk.Combobox(tb, textvariable=self.lang_var, values=list(i18n.SUPPORTED_LOCALES), width=8, state='readonly')
-        lang_cb.pack(side='right', padx=4)
-        lang_cb.bind('<<ComboboxSelected>>', self._on_lang_changed)
+        self.lang_cb = ttk.Combobox(tb, textvariable=self.lang_var, values=list(i18n.SUPPORTED_LOCALES), width=8, state='readonly')
+        self.lang_cb.pack(side='right', padx=4)
+        self.lang_cb.bind('<<ComboboxSelected>>', self._on_lang_changed)
 
     def _build_body(self):
         hpane = ttk.Panedwindow(self, orient='horizontal')
@@ -272,6 +273,10 @@ class ZhicangTkApp(tk.Tk):
 
     def _on_lang_changed(self, _e=None):
         self.locale = self.lang_var.get() or i18n.DEFAULT_LOCALE
+        try:
+            self.remote_i18n = (self.client.i18n_bundle(self.locale) or {}).get('messages', {})
+        except Exception:
+            self.remote_i18n = {}
         self.apply_locale()
         self.sidebar.delete(*self.sidebar.get_children())
         self.refresh_all()
@@ -318,6 +323,9 @@ class ZhicangTkApp(tk.Tk):
         threading.Thread(target=_w, daemon=True).start()
 
     def _apply_snapshot(self, snap):
+        ib = snap.get('i18n') or {}
+        if ib.get('supported'):
+            self.lang_cb.config(values=list(ib['supported']))
         c1, c2, c3 = gc.status_bar_summary(snap, locale=self.locale)
         self.sb1.config(text=c1); self.sb2.config(text=c2); self.sb3.config(text=c3)
         if not self.sidebar.get_children() and snap.get('_sidebar'):

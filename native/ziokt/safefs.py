@@ -18,8 +18,8 @@ from .ano import defence
 from .protocol import ProtocolError,encoded,identifier,make_private,secure_read,strict_json
 from .cli import write_binary_exclusive
 
-MAX_FILE = capacity("SAFEFS_MAX_FILE", 8*1024*1024)
-MAX_SEALED = capacity("SAFEFS_MAX_SEALED", 16*1024*1024)
+MAX_FILE = capacity("SAFEFS_MAX_FILE", 64*1024*1024)
+MAX_SEALED = capacity("SAFEFS_MAX_SEALED", 80*1024*1024)
 
 
 def virtual_name(name):
