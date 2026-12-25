@@ -1,0 +1,24 @@
+[Unit]
+Description=Ziokt Library local dashboard
+After=network.target
+[Service]
+DynamicUser=yes
+User=zhicang-sync
+StateDirectory=zhicang
+Environment=PYTHONPATH=/opt/zhicang-pq
+Environment=ZC_PUBLISHER=a6d15f00584a949d00c950d8ace143e5c3e10f375b1fb948dbce851a77246cffce83a420a2d9d5d0d0ec386795e09fb5
+ExecStart=/usr/bin/python3 -B /opt/zhicang/server.py
+BindReadOnlyPaths=-/var/lib/private/zhicang-saveanna:/run/zhicang-bt
+BindReadOnlyPaths=-/var/lib/zhicang-savechain/swarm/SaveAnna:/run/zhicang-mesh
+BindReadOnlyPaths=-/var/lib/zhicang-savechain/corium/var/lib/corix/networks/SaveAnna/blockchain:/run/zhicang-corium/var/lib/corix/networks/SaveAnna/blockchain
+SupplementaryGroups=cpapp
+Environment=ZC_MESH_REPORT=/run/zhicang-mesh/status.json
+Environment=ZC_CORIUM_ROOT=/run/zhicang-corium
+Environment=ZC_BT_POLICY_FILE=/var/lib/zhicang/policy/bt-policy.json
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target

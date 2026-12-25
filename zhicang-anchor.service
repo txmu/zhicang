@@ -1,0 +1,16 @@
+[Unit]
+Description=SaveAnna Metadata publisher
+After=network-online.target
+[Service]
+User=cpapp
+Environment=ZC_DATA=/var/lib/zhicang-savechain
+WorkingDirectory=/opt/zhicang
+Environment=PYTHONPATH=/opt/zhicang-bt ZC_FOUNDER=1
+ExecStart=/usr/bin/python3 -B /opt/zhicang/mesh.py publish
+Type=oneshot
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/zhicang-savechain
+PrivateTmp=yes
+[Install]
+WantedBy=multi-user.target

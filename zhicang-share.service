@@ -1,0 +1,19 @@
+[Unit]
+Description=SaveAnna BT catalog
+After=network-online.target
+[Service]
+User=cpapp
+Environment=ZC_DATA=/var/lib/zhicang-savechain
+WorkingDirectory=/opt/zhicang
+Environment=PYTHONPATH=/opt/zhicang-bt ZC_FOUNDER=1
+Environment=ZC_BT_POLICY_FILE=/run/zhicang-policy/bt-policy.json
+BindReadOnlyPaths=-/var/lib/private/zhicang/policy:/run/zhicang-policy
+ExecStart=/usr/bin/python3 -B /opt/zhicang/mesh.py share
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/zhicang-savechain
+PrivateTmp=yes
+[Install]
+WantedBy=multi-user.target

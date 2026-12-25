@@ -1,0 +1,16 @@
+[Unit]
+Description=SaveAnna Corium serve
+After=network-online.target
+[Service]
+User=cpapp
+Environment=ZC_DATA=/var/lib/zhicang-savechain
+WorkingDirectory=/opt/zhicang
+ExecStart=/bin/bash /opt/zhicang/corium.sh serve
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/zhicang-savechain
+PrivateTmp=yes
+[Install]
+WantedBy=multi-user.target

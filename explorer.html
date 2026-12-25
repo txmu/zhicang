@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知藏 · SaveAnna 区块浏览器</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5ef;color:#183531;font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}main,nav{width:min(1140px,93%);margin:auto}header{background:#fff;border-bottom:1px solid #dedfd6}nav,.flex{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}nav{height:68px}a{color:#146851;text-decoration:none}small{color:#647773;font-size:13px}.panel{background:#fff;border:1px solid #e0e4dc;border-radius:14px;padding:18px;margin:16px 0}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:12px 0}.card{background:#f6f8f5;border:1px solid #e3ece6;border-radius:10px;padding:12px}.card strong{display:block;font-size:20px}input,select,button{font:inherit;border:1px solid #cad8d3;border-radius:8px;padding:7px 12px;background:#fff;color:inherit}button{cursor:pointer}.primary{background:#156653;color:#fff;border-color:#156653}pre{background:#f6f8f5;border:1px solid #e3ece6;border-radius:8px;padding:12px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:8px;border-bottom:1px solid #edf0ec;text-align:left;overflow-wrap:anywhere}th{color:#617771;background:#f6f8f5}.bars{display:flex;align-items:flex-end;gap:4px;height:68px;margin-top:8px}.bar-item{flex:1;background:#156653;border-radius:3px 3px 0 0;min-height:4px;position:relative}.err{color:#a13517}
+</style>
+<header><nav><div><b>知藏</b> <small>SAVEANNA 区块浏览器 / 1.1</small></div><div><a href="/">← 返回观察站</a>　<a href="/desktop">桌面工作台</a>　<a href="/opds">OPDS 1.2</a>　<a href="/manage">管理台 ↗</a></div></nav></header>
+<main>
+<section class="panel"><div class="flex"><div class="flex"><label for="chain"><b>当前链</b></label><select id="chain"></select></div><div class="flex"><button id="refresh" class="primary">刷新</button><button id="latest">最新区块</button><button id="catalogs">目录存证时间线</button><button id="genesis">创世区块</button><button id="alltx">全部交易</button><button id="pending">待处理交易</button></div></div>
+<form id="search" class="flex" style="margin-top:12px"><input id="lookup" placeholder="输入区块高度、区块哈希或交易哈希" style="flex:1;min-width:220px" required><button class="primary">查询</button></form>
+<div id="status" class="err" role="status"></div></section>
+<section class="panel"><h2>链概览</h2><div id="summary" class="cards"></div><h3>近期区块活动</h3><div id="activity" class="bars"></div></section>
+<section class="panel" id="detailPanel" hidden><h2 id="detailTitle">详情</h2><div id="catalogBox"></div><pre id="detail"></pre><div id="detailTxs"></div></section>
+<section class="panel"><h2 id="listTitle">最近区块</h2><div style="overflow:auto"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+let curChain='SaveAnna'
+async function api(path){
+ const sep=path.includes('?')?'&':'?'
+ const r=await fetch('/api/explorer/'+path+sep+'chain='+encodeURIComponent(curChain))
+ const d=await r.json();if(!r.ok)throw Error(d.error||'查询失败');return d
+}
+const ts=t=>t?new Date(t*1000).toLocaleString('zh-CN'):'—'
+const short=s=>s?s.slice(0,14)+'…'+s.slice(-6):'—'
+function card(k,v){const d=document.createElement('div');d.className='card';d.innerHTML='<small></small><strong></strong>';d.firstChild.textContent=k;d.lastChild.textContent=v;return d}
+async function init(){
+ try{
+  const c=await fetch('/api/explorer/chains').then(r=>r.json())
+  curChain=c.default_chain||'SaveAnna'
+  $('chain').replaceChildren()
+  for(const name of (c.chains||['SaveAnna']))$('chain').add(new Option(name,name))
+  $('chain').value=curChain
+  await refreshAll()
+ }catch(e){$('status').textContent=e.message}
+}
+async function refreshAll(){
+ $('status').textContent=''
+ try{
+  const [s,a,b]=await Promise.all([api('summary'),api('activity'),api('blocks')])
+  $('summary').replaceChildren(
+   card('网络',s.network_id),
+   card('当前高度','#'+s.tip_height),
+   card('共识',s.consensus),
+   card('活跃验证者',s.active_validators),
+   card('待处理交易',s.pending_transactions),
+   card('创世哈希',short(s.genesis_hash))
+  )
+  const act=$('activity');act.replaceChildren()
+  const max=Math.max(1,...(a.blocks||[]).map(x=>x.transaction_count))
+  for(const x of [...(a.blocks||[])].reverse()){
+   const el=document.createElement('div');el.className='bar-item'
+   el.style.height=Math.max(8,Math.round(64*x.transaction_count/max))+'px'
+   el.title='#'+x.height+' · '+x.transaction_count+' 笔交易'
+   el.onclick=()=>showBlock(x.height)
+   act.append(el)
+  }
+  renderBlocks(b.blocks||[])
+ }catch(e){$('status').textContent=e.message}
+}
+function renderBlocks(rows){
+ $('listTitle').textContent='最近区块'
+ $('thead').innerHTML='<tr><th>高度</th><th>区块哈希</th><th>验证者</th><th>确认数</th><th>时间</th></tr>'
+ $('tbody').replaceChildren()
+ for(const r of rows){
+  const tr=$('tbody').insertRow()
+  tr.innerHTML='<td></td><td></td><td></td><td></td><td></td>'
+  const a=document.createElement('a');a.href='#';a.textContent='#'+r.height;a.onclick=e=>{e.preventDefault();showBlock(r.height)}
+  tr.cells[0].append(a)
+  tr.cells[1].textContent=r.hash
+  tr.cells[2].textContent=short(r.validator)
+  tr.cells[3].textContent=r.confirmations
+  tr.cells[4].textContent=ts(r.timestamp)
+ }
+}
+function renderTxs(rows,title){
+ $('listTitle').textContent=title
+ $('thead').innerHTML='<tr><th>交易哈希</th><th>类型</th><th>区块</th><th>字节</th><th>状态</th></tr>'
+ $('tbody').replaceChildren()
+ for(const r of rows){
+  const tr=$('tbody').insertRow()
+  tr.innerHTML='<td></td><td></td><td></td><td></td><td></td>'
+  const a=document.createElement('a');a.href='#';a.textContent=r.hash;a.onclick=e=>{e.preventDefault();showTx(r.hash)}
+  tr.cells[0].append(a)
+  tr.cells[1].textContent=r.type
+  tr.cells[2].textContent=r.block_height==null?'待打包':'#'+r.block_height
+  tr.cells[3].textContent=r.payload_bytes
+  tr.cells[4].textContent=r.phase
+ }
+}
+async function showBlock(id){
+ try{
+  const d=await api('block/'+encodeURIComponent(id))
+  $('detailPanel').hidden=false;$('detailTitle').textContent='区块 #'+d.block.height
+  $('catalogBox').replaceChildren()
+  $('detail').textContent=JSON.stringify(d.block,null,2)
+  $('detailTxs').replaceChildren()
+  if(d.transactions?.length){
+   const p=document.createElement('p');p.innerHTML='<b>包含交易（'+d.transactions.length+'）</b>';$('detailTxs').append(p)
+   for(const t of d.transactions){
+    const a=document.createElement('a');a.href='#';a.style.display='block';a.textContent=t.type+' · '+t.hash
+    a.onclick=e=>{e.preventDefault();showTx(t.hash)}
+    $('detailTxs').append(a)
+   }
+  }
+ }catch(e){$('status').textContent=e.message}
+}
+async function showTx(hash){
+ try{
+  const d=await api('transaction/'+encodeURIComponent(hash))
+  $('detailPanel').hidden=false;$('detailTitle').textContent='交易详情'
+  $('detail').textContent=JSON.stringify(d.transaction,null,2)
+  $('detailTxs').replaceChildren();$('catalogBox').replaceChildren()
+  if(d.catalog_commitment){
+   const c=d.catalog_commitment
+   const pre=document.createElement('pre')
+   pre.textContent='解码的知藏目录承诺：\n'+JSON.stringify(c,null,2)
+   $('catalogBox').append(pre)
+  }
+ }catch(e){$('status').textContent=e.message}
+}
+function renderCatalogs(rows){
+ $('listTitle').textContent='知藏目录存证时间线（'+rows.length+'）'
+ $('thead').innerHTML='<tr><th>高度</th><th>采样时间</th><th>记录数 / 濒危</th><th>字节</th><th>SHA-256 / BTIH</th></tr>'
+ $('tbody').replaceChildren()
+ for(const r of rows){
+  const tr=$('tbody').insertRow()
+  tr.innerHTML='<td></td><td></td><td></td><td></td><td></td>'
+  const a=document.createElement('a');a.href='#';a.textContent='#'+r.height;a.onclick=e=>{e.preventDefault();showTx(r.tx)}
+  tr.cells[0].append(a)
+  tr.cells[1].textContent=r.time||ts(r.timestamp)
+  tr.cells[2].textContent=r.records+' / '+r.critical
+  tr.cells[3].textContent=r.size
+  tr.cells[4].textContent=short(r.sha256)+' · '+r.btih
+ }
+}
+$('chain').onchange=()=>{curChain=$('chain').value;refreshAll()}
+$('refresh').onclick=refreshAll
+$('latest').onclick=refreshAll
+$('catalogs').onclick=async()=>{try{renderCatalogs((await api('catalogs')).catalogs||[])}catch(e){$('status').textContent=e.message}}
+$('genesis').onclick=()=>showBlock(0)
+$('alltx').onclick=async()=>{try{renderTxs((await api('transactions')).transactions||[],'全部交易')}catch(e){$('status').textContent=e.message}}
+$('pending').onclick=async()=>{try{renderTxs((await api('transactions?pending=1')).transactions||[],'待处理交易')}catch(e){$('status').textContent=e.message}}
+$('search').onsubmit=e=>{
+ e.preventDefault();const q=$('lookup').value.trim();if(!q)return
+ if(/^\d+$/.test(q))return showBlock(q)
+ if(/^[0-9a-f]{64}$/.test(q))showTx(q).catch(()=>showBlock(q))
+ else $('status').textContent='请输入有效高度或 64 位小写十六进制哈希'
+}
+init()
+</script></html>

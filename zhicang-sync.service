@@ -1,0 +1,13 @@
+[Unit]
+Description=Ziokt Library hourly public data
+After=network-online.target
+[Service]
+Type=oneshot
+DynamicUser=yes
+User=zhicang-sync
+StateDirectory=zhicang
+ExecStart=/usr/bin/python3 /opt/zhicang/app.py sync
+TimeoutStartSec=infinity
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

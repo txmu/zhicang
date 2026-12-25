@@ -1,0 +1,137 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知藏 · Ziokt Library</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5ef;color:#183531;font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}main,nav{width:min(1140px,93%);margin:auto}header{background:#fff;border-bottom:1px solid #dedfd6}nav,.flex{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}nav{height:72px}nav b{font: bold 24px serif;letter-spacing:2px}nav b:before{content:'◩';margin-right:9px;color:#15715e}small,footer{color:#647773;font-size:13px}a{color:#146851;text-decoration:none}button,select,input{background:white;color:inherit;font:inherit;border:1px solid #d6ddd8;border-radius:8px;padding:8px 12px;max-width:100%}button{cursor:pointer}button:disabled{opacity:.4;cursor:default}button:hover:not(:disabled),.sel{border-color:#187763;background:#edf7ef}h1,h2,p{margin:0}h1{font: bold 32px/1.5 serif}h2{font-size:19px}section{margin:26px 0}.hero{background:#123f38;color:white;padding:26px 30px;border-radius:16px}.hero small{color:#c2e1d8}.hero strong{font-size:clamp(26px,4vw,40px);display:block;line-height:1.4}.hero .flex{justify-content:flex-start;gap:8px 9%}.bar{display:flex;overflow:hidden;height:13px;margin:22px 0 9px;border-radius:6px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}.cards button{text-align:left;padding:15px}.cards strong{display:block;font-size:25px}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px}.panel{background:white;border:1px solid #e0e4dc;border-radius:14px;padding:20px}.filters{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}.filters input{flex:1;min-width:155px}.primary{background:#156653;color:white}.primary:hover:not(:disabled){background:#15493e}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}td,th{padding:11px 8px;border-bottom:1px solid #edf0ec;white-space:nowrap}th{color:#617771;font-weight:500;background:#f6f8f5}td:first-child{white-space:normal;overflow-wrap:anywhere;min-width:200px;max-width:410px}td:nth-child(n+4),th:nth-child(n+4){text-align:right}footer{padding:0 0 42px}#chart{margin:15px 0}#chart svg{width:100%;height:115px}#status{font-size:13px}#status.warn{color:#ad4928}#pager{margin-top:16px}#pager button{margin-left:6px}@media(max-width:680px){.cards{grid-template-columns:1fr 1fr}.panel,.hero{padding:14px}h1{font-size:26px}nav small{display:none}.filters select{flex:1}.hero .flex{gap:15px}.cards button{padding:10px}}
+</style>
+<header><nav><div><b>知藏</b> <small>ZIOKT LIBRARY　 /　 1.1</small></div><div class="flex"><a href="/desktop">桌面工作台</a><a href="/explorer">SaveAnna 区块浏览器</a><a href="/opds">OPDS 1.2 目录</a><a href="/metrics">Metrics</a><a href="https://saveanna.org/" target="_blank" rel="noopener">Save Anna 官网 ↗</a></div></nav></header>
+<main><section class="flex"><div><small>公共知识保存观察站　 /　 SAVE ANNA</small><h1>馆藏资源健康概览</h1></div><div id="status"></div></section>
+<section id="portable" hidden class="panel"><div class="flex"><b>知藏公共目录　·　只读</b><small>Ziokt Standard Application　/　zhicang @ 1.1.0</small></div><small>数据由知藏独立整理。选择健康状态，或按资源包名称、来源与类型筛选。数据时间见右上角。</small></section>
+<details class="panel"><summary>安装知藏与 Ziokt 应用运行时（Linux / Windows / macOS / BSD）</summary><p>Linux x86-64 / arm64 · Windows 10/11 (PowerShell) · macOS (Intel / Apple Silicon) · FreeBSD / OpenBSD / NetBSD · CPython 3.11–3.13 · 管理台仅监听本机</p><code style="overflow-wrap:anywhere">curl -fsSL https://cp.2u.quest/zhicang/install.sh | bash</code></details>
+<section class="panel" id="chainPanel" hidden><div class="flex"><h2 id="chainTitle"></h2><strong id="chainStatus"></strong></div>
+<p id="chainInfo"></p><p id="attestLine"></p><small id="policyLine"></small><details><summary>核对交易、区块与目录摘要</summary><pre id="chainProof" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><a id="magnet">用 P2P 客户端获取这份目录</a></details>
+<small>这里统计公开目录快照的转发流量，与下方 Save Anna 官网认领任务分别计算。DHT 数字为 BT 路由表节点数。</small></section>
+<section id="contrib" class="panel" hidden>
+<div class="flex"><h2>Save Anna · 元数据保存</h2><a href="https://saveanna.org/#bulk-gen" target="_blank" rel="noopener">在官网选择贡献空间 ↗</a></div>
+<div class="flex" id="measures" style="margin-top:16px"></div>
+<div class="bar" style="background:#e6ece8"><span id="progress" style="background:#168267"></span></div>
+<div id="tasks" style="margin-top:1em"></div>
+<p id="detail"></p><small id="sample"></small>
+<p><button id="receipt" hidden>下载签名快照</button> <small>实例签名可校验来源与完整性，流量由本机客户端报告。</small></p>
+</section>
+<div class="hero"><div class="flex" id="totals"></div><div class="bar" id="bar"></div><small>按资源数量分布　·　选择下方状态卡片筛选目录</small></div>
+<div class="cards" id="cards"></div>
+<section class="panel" id="live" hidden>
+<div class="flex"><h2>知藏馆员</h2><a href="/desktop">桌面工作台 (qB 风格)</a><a href="/explorer">区块浏览器</a><a href="/opds">OPDS 1.2</a><a href="/metrics">OpenMetrics</a><a href="/api/identity">ZSA 身份</a><a href="/api/components">组件状态</a><a href="/manage">管理馆藏与节点 ↗</a></div>
+<small id="network">正在读取 Ziokt 网关…</small>
+<form class="filters" id="qa"><input id="question" list="topics" placeholder="试问：濒危元数据有多少？" maxlength="220" required><button class="primary">查询</button></form>
+<datalist id="topics"><option>馆藏健康报告</option><option>元数据有多少</option><option>濒危元数据有多少</option><option>10GB 以内的濒危资源</option><option>过去七天濒危变化</option><option>TNS 服务发现</option></datalist>
+<p id="answer">可查询健康报告、资源来源、单包容量、趋势及网关状态。</p><small>本机相似问句检索与统计 · 只读 · 支持 MCP</small></section>
+<script>
+if(location.protocol==='http:'||location.protocol==='https:'){
+ document.getElementById('live').hidden=false
+ const net=document.getElementById('network')
+ fetch('/api/network').then(r=>r.json()).then(d=>{net.textContent=['tns','main'].map(k=>d[k]?d[k].network+' 高度 '+d[k].height:k+' 未连接').join('　·　')+'　·　'+(d.discovery?.fresh?'zhicang.etp 本机双节点解析通过':'本机 TNS 待验证')}).catch(()=>net.textContent='网关暂不可用')
+ document.getElementById('qa').onsubmit=async e=>{e.preventDefault();const p=document.getElementById('answer');try{let r=await fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q:document.getElementById('question').value})});const d=await r.json();p.textContent=d.answer||d.error}catch{p.textContent='查询失败'}}
+}
+</script>
+<section class="panel"><div class="flex"><h2>健康趋势</h2><div><select id="metric" aria-label="趋势指标"><option value="critical">濒危</option><option value="dead">零做种</option><option value="endangered">勉强</option><option value="healthy">健康</option></select> <select id="days" aria-label="趋势周期"><option value="7">近 7 天</option><option value="30">近 30 天</option></select></div></div><div id="chart"></div><small id="period"></small></section>
+<section class="panel" id="catalog"><div class="flex"><h2>资源目录</h2><button id="export" class="primary">导出筛选结果 ↓ CSV</button></div>
+<div class="filters"><input id="q" placeholder="搜索资源包名称或来源" aria-label="搜索"><select id="source" aria-label="来源"><option value="">全部来源</option></select><select id="kind" aria-label="类型"><option value="">全部类型</option><option value="1">元数据</option><option value="0">内容</option></select><select id="level" aria-label="健康等级"><option value="">全部状态</option></select><select id="sort" aria-label="排序"><option>做种最少</option><option>降幅最大</option><option>容量最小</option><option>容量最大</option></select><button id="reset">重置</button></div>
+<p id="count"></p><div class="scroll"><table><thead><tr><th>资源包</th><th>来源</th><th>状态</th><th>做种数</th><th>较上次</th><th>容量 GB</th></tr></thead><tbody id="body"></tbody></table></div>
+<div id="pager" class="flex"><small id="page"></small><div><button id="prev">上一页</button><button id="next">下一页</button></div></div></section>
+<footer>数据来自 <a href="https://saveanna.org/data/swarm_triage.json">Save Anna / ATor</a>，由知藏独立整理。时间均为北京时间。统计单位为种子资源包，一个包可能包含多部作品。零做种表示本次未观测到完整做种者，不能据此判定资料已遗失。仅提供目录与统计，不含馆藏正文。</footer></main>
+<script>
+const data=__SNAPSHOT__;
+const $=id=>document.getElementById(id),s=data.stats,keys=['dead','critical','endangered','healthy'],labels=['零做种','濒危','勉强','健康'],limits=['0 人','1–2 人','3–5 人','6 人以上'],colors=['#e16f55','#efa53d','#dec965','#52b797'],num=n=>n.toLocaleString('en-US'),time=t=>new Date(Date.parse(t)+28800000).toISOString().slice(0,16).replace('T',' '),dot=i=>'<i class="dot" style="background:'+colors[i]+'"></i>';
+const mesh=__MESH__;
+const attestSummary=__ATTEST__;
+const btPolicy=__POLICY__;
+if(mesh){
+ $('chainPanel').hidden=false
+ $('chainTitle').textContent=mesh.chain+' · 目录存证 #'+mesh.height
+ $('chainStatus').textContent=(Date.now()/1000-mesh.updated>120?'历史快照':mesh.seeding&&mesh.verified?'校验通过 · 做种中':'同步中')
+ $('chainInfo').textContent=num(mesh.records)+' 条目录记录 · '+num(mesh.size)+' B · DHT '+num(mesh.dht)+' · 本轮已上传 '+num(mesh.uploaded)+' B'+(mesh.reannounced?' · 停滞重试 '+mesh.reannounced+' 次':'')
+ if(attestSummary){
+  const label={cross_verified:'多节点互证',single_witness:'单点见证',unverified:'未互证'}[attestSummary.status]||'未互证'
+  $('attestLine').textContent='跨节点互证：'+label+'（独立见证 '+attestSummary.witness_count+' · 自报 '+attestSummary.self_report_count+'）'
+ }
+ if(btPolicy){
+  const nat=['UPnP','NAT-PMP','LSD'].filter((k,i)=>[btPolicy.enable_upnp,btPolicy.enable_natpmp,btPolicy.enable_lsd][i]).join('/')||'关闭'
+  $('policyLine').textContent='BT 策略：上传 '+(btPolicy.upload_limit_kib?btPolicy.upload_limit_kib+' KiB/s':'不限')+' · 下载 '+(btPolicy.download_limit_kib?btPolicy.download_limit_kib+' KiB/s':'不限')+' · NAT '+nat+' · 停滞重试 '+(btPolicy.stall_retry_seconds?btPolicy.stall_retry_seconds+'s':'关闭')
+ }
+ $('chainProof').textContent=['采样 '+mesh.time,'交易 '+mesh.tx,'区块 '+mesh.block,'SHA-256 '+mesh.sha256,'BTIH '+mesh.btih].join('\n')
+ $('magnet').href='magnet:?xt=urn:btih:'+mesh.btih
+}
+const liveReport=__CONTRIBUTION__;
+if(liveReport && liveReport.receipt){
+ const data=liveReport.receipt.payload
+ for(const [i,j] of data.jobs.entries()){
+  const el=document.createElement('p')
+  const state=!data.online || Date.now()-data.updated*1000>=180000?'历史快照':j.error?'异常':j.seeding?'完整做种':j.stalled?'连续 10 分钟无进展，检查分片可用性':!j.metadata?'获取元数据':'未完成做种'
+  el.textContent='任务 '+(i+1)+' · '+(j.size?(100*j.done/j.size).toFixed(2)+'%':'—')+' · '+state+' · 已上传 '+num(j.uploaded)+' B'
+  $('tasks').append(el)
+ }
+ $('receipt').hidden=false
+ $('receipt').onclick=()=>{
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(liveReport.receipt)],{type:'application/json'}))
+  a.download='zhicang-'+data.updated+'.json'
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+ }
+}
+if(liveReport){
+ const x=liveReport,gb=v=>(v/1e9).toFixed(2)+' GB',pct=x.size?Math.min(100,x.done*100/x.size):0
+ $('contrib').hidden=false
+ for(const [name,value] of [['本机项目额度',gb(x.budget)],['已认领',gb(x.size)],['已下载',gb(x.done)],['本次会话已上传',num(x.uploaded)+' B']]){
+  let el=document.createElement('div');let a=document.createElement('small');a.textContent=name;let b=document.createElement('strong');b.style='display:block;font-size:22px';b.textContent=value;el.append(a,b);$('measures').append(el)
+ }
+ $('progress').style.width=pct+'%'
+ $('detail').textContent=x.count+' 个任务 · 下载进度 '+pct.toFixed(2)+'% · '+x.seeding+' 个完整做种 · '+x.peers+' 条对端连接'+(x.errors?' · 存在异常任务':'')
+ $('sample').textContent='采样于 '+time(new Date(x.updated*1000).toISOString())+' 北京时间 · '+(x.online&&Date.now()-x.updated*1000<180000?'客户端在线':'历史快照')+' · 额度为本机预留，下载和上传分开统计。'
+}
+const offline=location.protocol==='file:',stale=Date.now()-Date.parse(s.scrape_time)>10800000;
+$('portable').hidden=!offline;
+$('status').textContent=(offline?'数据快照':stale?'数据已超过 3 小时，刷新页面检查':'来源更新')+' · '+time(s.scrape_time);
+if(stale)$('status').className='warn';
+$('totals').innerHTML=[['资源包',num(s.total)],['总容量',num(s.total_tb)+' TB'],['零做种及濒危容量',(s.dead_tb+s.critical_tb).toFixed(1)+' TB']].map(([a,b])=>'<div><small>'+a+'</small><strong>'+b+'</strong></div>').join('');
+keys.forEach((k,i)=>{
+ $('bar').innerHTML+='<span style="background:'+colors[i]+';width:'+s[k]/s.total*100+'%"></span>';
+ $('level').add(new Option(labels[i],i));
+ const b=document.createElement('button');b.innerHTML=dot(i)+labels[i]+' <small>'+limits[i]+'</small><strong>'+num(s[k])+'</strong><small>'+s[k+'_tb']+' TB　'+(100*s[k]/s.total).toFixed(1)+'%</small>';
+ b.onclick=()=>{$('level').value=$('level').value===String(i)?'':String(i);filter();$('catalog').scrollIntoView()};$('cards').append(b)
+});
+function trend(){
+ const k=$('metric').value,h=data.history.filter(x=>Date.parse(s.scrape_time)-Date.parse(x.scrape_time)<+$('days').value*86400000),y=h.map(x=>x[k]),lo=Math.min(...y),hi=Math.max(...y),start=Date.parse(h[0].scrape_time);
+ $('period').textContent=time(h[0].scrape_time)+' 至 '+time(s.scrape_time)+'　·　'+h.length+' 次采样';
+ $('chart').innerHTML=h.length===1?'首个观测值为 <b>'+num(y[0])+'</b> 个资源包。积累两次不同时间的快照后显示趋势。':'最高 '+num(hi)+'　最低 '+num(lo)+'　净变化 '+(y.at(-1)-y[0])+'<svg viewBox="0 0 800 120" preserveAspectRatio="none"><polyline fill="none" stroke="#187563" stroke-width="3" vector-effect="non-scaling-stroke" points="'+h.map((x,i)=>800*(Date.parse(x.scrape_time)-start)/(Date.parse(s.scrape_time)-start)+','+(hi===lo?60:110-100*(y[i]-lo)/(hi-lo))).join(' ')+'"/></svg>'
+}
+$('metric').onchange=$('days').onchange=trend;trend();
+for(const source of [...new Set(data.rows.map(r=>r[1]))].sort())$('source').add(new Option(source,source));
+let rows=[],page=0;const delta=r=>r[4]==null?null:r[3]-r[4],size=25;
+function filter(){
+ const q=$('q').value.trim().toLowerCase(),src=$('source').value,l=$('level').value,k=$('kind').value;
+ rows=data.rows.filter(r=>(!src||r[1]===src)&&(!l||r[5]==l)&&(!k||r[6]==k)&&(!q||(r[0]+' '+r[1]).toLowerCase().includes(q)));
+ rows.sort([(a,b)=>a[3]-b[3],(a,b)=>(delta(a)??Infinity)-(delta(b)??Infinity),(a,b)=>a[2]-b[2],(a,b)=>b[2]-a[2]][$('sort').selectedIndex]);
+ [...$('cards').children].forEach((b,i)=>b.classList.toggle('sel',l===String(i)));
+ $('count').textContent=rows.length?num(rows.length)+' 个资源包 · '+num(+rows.reduce((a,r)=>a+r[2],0).toFixed(2))+' GB':'无匹配记录，请调整筛选条件';
+ $('export').disabled=!rows.length;page=0;render()
+}
+function render(){
+ $('body').replaceChildren();
+ for(const r of rows.slice(page*size,page*size+size)){
+ const tr=$('body').insertRow(),d=delta(r);
+ [r[0],r[1],labels[r[5]],r[3],d==null?'—':d>0?'+'+d:d,r[2]].forEach((v,i)=>{const c=tr.insertCell();c.textContent=v;if(i===2)c.insertAdjacentHTML('afterbegin',dot(r[5]))})
+ }
+ $('page').textContent=rows.length?'第 '+(page+1)+' / '+Math.ceil(rows.length/size)+' 页':'0 条';
+ $('prev').disabled=!page;$('next').disabled=(page+1)*size>=rows.length
+}
+$('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};
+const ids=['level','source','kind','sort'];ids.forEach(id=>$(id).onchange=filter);$('q').oninput=filter;
+$('reset').onclick=()=>{ids.forEach(id=>$(id).selectedIndex=0);$('q').value='';filter()};
+function csv(){
+ const quote=v=>'"'+(typeof v==='string'&&/^\s*[=+@-]/.test(v)?"'":"")+String(v??'').replaceAll('"','""')+'"';
+ return '\ufeff资源包,来源,类型,状态,做种数,变化,容量GB,观测时间UTC\r\n'+rows.map(r=>[r[0],r[1],r[6]?'元数据':'内容',labels[r[5]],r[3],delta(r),r[2],s.scrape_time].map(quote).join(',')).join('\r\n')
+}
+$('export').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv()],{type:'text/csv;charset=utf-8'}));a.download='zhicang-'+time(s.scrape_time).slice(0,10)+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};filter()
+</script></html>

@@ -1,0 +1,184 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>知藏 · 馆藏管理</title>
+<style>
+body{font:15px/1.7 system-ui;color:#183a34;background:#f6f5ef;margin:30px auto;width:min(1080px,94%)}main,section{background:white;border:1px solid #dfe6dd;padding:22px;border-radius:16px;margin:16px 0}h1,h2,p{margin:0 0 10px}a,small{color:#397567}button,input,select{box-sizing:border-box;font:inherit;border:1px solid #cad8d3;border-radius:7px;background:white;color:inherit;padding:7px 12px;margin:4px 4px 4px 0;max-width:100%}button{cursor:pointer}button:first-of-type{background:#195a4e;color:white}article{padding:14px 0;border-top:1px solid #e3ece6;overflow-wrap:anywhere}#msg{position:sticky;top:0;padding:10px;color:#943814;background:#f6f5ef;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}#cap{width:115px}
+</style>
+<a href="/">← 知藏观察站</a>　<a href="/desktop">桌面工作台 (qB 风格)</a>　<a href="/explorer">SaveAnna 区块浏览器 ↗</a>　<a href="/opds">OPDS 1.2</a>　<a href="/metrics">Metrics</a><h1>私有馆藏与志愿节点</h1>
+<main><input type="password" id="key" placeholder="本机管理员密钥" autocomplete="off"><button id="login">进入管理台</button><button onclick="location.reload()">退出</button><br><small>在服务器终端执行 sudo cat /var/lib/zhicang/private/admin.key 获取密钥。仅在本页内存中使用。</small></main>
+<div id="msg" role="status"></div>
+<div id="work" hidden><p id="disk"></p>
+<section><h2>社区节点 · 签名公告</h2><small>公告由 CBB 转发并按期过期，内容公开，勿填写隐私信息。发送需要启用本地节点。</small><br>
+<input id="notice" placeholder="公共目录协作信息"><button id="sendNotice">签名并公开广播</button><button id="readNotice">读取社区公告</button><div id="notices"></div></section>
+<section><h2>BT 带宽、队列与 NAT 策略</h2><small>修改后由运行中的做种进程自动热加载（约 5 秒生效）。UPnP / NAT-PMP / LSD 默认关闭，仅在需要穿透时显式开启。</small><br>
+<input type="number" id="upLimit" min="0" placeholder="上传 KiB/s (0不限)">
+<input type="number" id="downLimit" min="0" placeholder="下载 KiB/s (0不限)">
+<input type="number" id="maxConns" min="0" placeholder="最大连接 (0默认)">
+<input type="number" id="actDown" min="0" placeholder="并发下载 (0默认)">
+<input type="number" id="actSeed" min="0" placeholder="并发做种 (0默认)">
+<input type="number" id="stallRetry" min="0" placeholder="停滞重试秒 (0关闭)">
+<label><input type="checkbox" id="enUpnp">开启 UPnP 端口映射</label>
+<label><input type="checkbox" id="enNatpmp">开启 NAT-PMP 端口映射</label>
+<label><input type="checkbox" id="enLsd">开启 LSD 局域网发现</label>
+<button id="loadPolicy">读取当前策略</button><button id="savePolicy">保存并热加载</button><pre id="policyMsg"></pre></section>
+<section><h2>跨节点互证回执</h2><small>独立节点交叉验证目录快照后签发的观测证明（按 (chain, sha256, subject_key) 分组计票，排除自证与重复提交）。</small><br>
+<button id="loadAttest">刷新互证汇总</button><button id="signAttest">为当前快照签发本机见证</button><br>
+<input id="attestInput" placeholder="粘贴对端签名的 attestation JSON" style="width:min(560px,100%)"><button id="importAttest">验签并导入</button><pre id="attestMsg"></pre></section>
+<section><h2>Swarmholler · 本地 FTS5 搜索引擎</h2><small>基于已校验目录建立的本机 SQLite FTS5 索引，完全离线可用。</small><br>
+<input id="shQuery" placeholder="输入关键词搜索资源包"><button id="shSearch">FTS5 检索</button><button id="shStatus">索引状态</button><pre id="shMsg"></pre></section>
+<section><h2>Elephant · 闲置硬盘分布式存储</h2><small>默认关闭，配置预算后预留可用安全底线（默认 1.5 GiB），避免写满系统盘。</small><br>
+<input type="number" id="elBudget" min="0" placeholder="预算 GiB (0关闭)">
+<input type="number" id="elMinFree" min="0" placeholder="安全余量 MiB (默认1500)">
+<label><input type="checkbox" id="elEnabled">启用 Elephant 闲置空间贡献</label>
+<button id="elLoad">读取状态</button><button id="elSave">保存配额</button><pre id="elMsg"></pre></section>
+<section><h2>导入授权文件</h2><input id="title" placeholder="题名"><input id="license" placeholder="许可或授权说明"><input id="source" placeholder="来源"><input id="file" type="file"><label><input id="auth" type="checkbox">已确认具备本地保存权限</label><button id="add">保存并校验</button><small>按实际存储空间写入 · 保存 UFS 与 Fabric 两份数据</small></section>
+<section><h2>Content Fabric 私有目录</h2><input id="q" placeholder="题名或关键词"><button id="search">检索</button><button id="refresh">显示全部</button><button id="audit">全部校验</button><button id="scrub">全量位腐烂巡检（签名报告）</button><button id="feed">导出 Atom 动态</button><p id="total"></p><pre id="scrubMsg"></pre><div id="books"></div></section>
+<section><h2>志愿节点</h2><button id="stage">验证并暂存 DCPM 客户端</button><br><input id="name" placeholder="节点名称"><input type="number" id="cap" min="1" placeholder="不限"> MiB　<button id="reg">注册节点</button><pre id="secret"></pre>
+<small>将一次性密钥交给授权设备。客户端每分钟校验并上报，超过 3 分钟标为离线。暂停或撤销不会删除设备已有文件。</small><div id="nodes"></div></section>
+<section><h2>分配副本</h2><select id="book"></select><select id="node"></select><label><input type="checkbox" id="copy">已确认该文件允许复制到所选节点</label><button id="assign">分配</button><div id="jobs"></div></section>
+</div>
+<script>
+const $=id=>document.getElementById(id),msg=t=>$('msg').textContent=t
+let state
+async function api(a,d={}){
+ const r=await fetch('/api/'+a,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+$('key').value.trim()},body:JSON.stringify(d)})
+ const x=await r.json();if(!r.ok)throw Error(x.error);return x
+}
+function run(f){return async()=>{msg('处理中…');try{await f();if($('msg').textContent==='处理中…')msg('操作完成')}catch(e){msg(e.message)}}}
+function line(el,t,tag='p'){let p=document.createElement(tag);p.textContent=t;el.append(p);return p}
+function btn(el,t,f){line(el,t,'button').onclick=run(f)}
+const stamp=t=>t?new Date(t*1000).toLocaleString('zh-CN'):'尚无'
+async function change(a,d){await api(a,d);await refresh()}
+async function refresh(ids){
+ state=await api('state');$('disk').textContent='本机可用空间 '+(state.free/1073741824).toFixed(2)+' GiB · 新节点容量留空即不限';$('work').hidden=false
+ for(const id of ['books','nodes','jobs','book','node'])$(id).replaceChildren()
+ $('total').textContent=state.books.length+' 件 · '+state.books.reduce((t,b)=>t+b.size,0).toLocaleString()+' 字节 · '+state.books.filter(b=>b.status!=='ok').length+' 件异常'
+ for(const b of state.books){
+ $('book').add(new Option(b.title,b.id))
+ if(ids&&!ids.includes(b.id))continue
+ const el=line($('books'),'','article')
+ line(el,b.title+' · '+b.size+' B','b');line(el,b.license+' ｜ '+b.source)
+ line(el,'SHA-256 '+b.id,'small')
+ line(el,stamp(b.checked)+' · '+({ok:'双份通过',both:'双份异常',ufs:'UFS 异常',fabric:'Content Fabric 异常'})[b.status])
+ btn(el,'分块证明',async()=>{const v=await api('proof',{id:b.id,index:0});saveJson(v,b.id+'.proof.json')})
+ btn(el,'格式检查',async()=>{const format=prompt('检查 tri 或 tc16 文件（不会执行）','tri');if(format)msg(JSON.stringify(await api('inspect',{id:b.id,format})))})
+ btn(el,'校验',()=>change('check',{id:b.id}))
+ if(b.status==='ufs')btn(el,'从 Fabric 修复 UFS',()=>change('check',{id:b.id,repair:true}))
+ btn(el,'导出 BagIt (RFC 8493)',()=>{
+ const form=document.createElement('form');form.method='POST';form.action='/api/bagit'
+ for(const [name,value] of Object.entries({id:b.id,key:$('key').value.trim()})){
+ const input=document.createElement('input');input.type='hidden';input.name=name;input.value=value;form.append(input)}
+ document.body.append(form);form.submit();form.remove()
+ })
+ btn(el,'下载',()=>{
+ const form=document.createElement('form');form.method='POST';form.action='/api/download'
+ for(const [name,value] of Object.entries({id:b.id,key:$('key').value.trim()})){
+ const input=document.createElement('input');input.type='hidden';input.name=name;input.value=value;form.append(input)}
+ document.body.append(form);form.submit();form.remove()
+ })
+ }
+ if(!$('books').children.length)line($('books'),'无匹配记录')
+ for(const n of state.nodes){
+ if(!n.paused)$('node').add(new Option(n.name,n.id))
+ const el=line($('nodes'),'','article'),node=n.id
+ line(el,n.name+' · '+(n.paused?'暂停':n.online?'在线':'离线')+' · 最近心跳 '+stamp(n.seen),'b')
+ line(el,'已分配 '+n.reserved+' B / '+(n.capacity?n.capacity/1048576+' MiB':'不限'))
+ btn(el,n.paused?'恢复':'暂停',()=>change('pause',{node}))
+ btn(el,'调整容量',async()=>{const v=prompt('新的 MiB 容量，留空取消限制',n.capacity/1048576||'');if(v!==null)await change('resize',{node,capacity:Number(v)})})
+ btn(el,'撤销',async()=>{if(confirm('撤销密钥并移除该节点的任务？')){await change('revoke',{node});$('secret').textContent=''}})
+ }
+ if(!state.nodes.length)line($('nodes'),'尚未注册志愿设备')
+ for(const j of state.jobs){
+ const el=line($('jobs'),'','article')
+ line(el,state.books.find(b=>b.id===j.book).title+' → '+state.nodes.find(n=>n.id===j.node).name+' · 客户端上次校验通过 '+stamp(j.confirmed))
+ btn(el,'取消分配',()=>change('remove',j))
+ }
+}
+$('sendNotice').onclick=run(async()=>{
+ if(!confirm('将这条消息广播给公开社区节点？'))return
+ $('notices').textContent=(await api('bulletin',{message:$('notice').value})).result
+})
+$('readNotice').onclick=run(async()=>{
+ const rows=await api('messages');$('notices').textContent=rows.length?'':'未收到公告'
+ for(const m of rows)line($('notices'),new Date(m.time*1000).toLocaleString()+' · '+m.author.slice(0,12)+' · '+m.text,'p')
+})
+async function loadPolicy(){
+ const p=await api('bt-policy',{})
+ $('upLimit').value=p.upload_limit_kib;$('downLimit').value=p.download_limit_kib
+ $('maxConns').value=p.connections_limit;$('actDown').value=p.active_downloads
+ $('actSeed').value=p.active_seeds;$('stallRetry').value=p.stall_retry_seconds
+ $('enUpnp').checked=!!p.enable_upnp;$('enNatpmp').checked=!!p.enable_natpmp;$('enLsd').checked=!!p.enable_lsd
+ $('policyMsg').textContent=JSON.stringify(p,null,2)
+}
+$('loadPolicy').onclick=run(loadPolicy)
+$('savePolicy').onclick=run(async()=>{
+ const p=await api('bt-policy',{
+  upload_limit_kib:Number($('upLimit').value||0),
+  download_limit_kib:Number($('downLimit').value||0),
+  connections_limit:Number($('maxConns').value||0),
+  active_downloads:Number($('actDown').value||0),
+  active_seeds:Number($('actSeed').value||0),
+  stall_retry_seconds:Number($('stallRetry').value||0),
+  enable_upnp:$('enUpnp').checked,
+  enable_natpmp:$('enNatpmp').checked,
+  enable_lsd:$('enLsd').checked
+ })
+ $('policyMsg').textContent='已保存并热加载：\n'+JSON.stringify(p,null,2)
+})
+$('loadAttest').onclick=run(async()=>{
+ const r=await fetch('/api/attestations');$('attestMsg').textContent=JSON.stringify(await r.json(),null,2)
+})
+$('signAttest').onclick=run(async()=>{
+ const r=await api('attest-local',{})
+ $('attestMsg').textContent='已签发（可发给其他节点验签）：\n'+JSON.stringify(r.envelope,null,2)
+})
+$('importAttest').onclick=run(async()=>{
+ const env=JSON.parse($('attestInput').value)
+ $('attestMsg').textContent=JSON.stringify(await api('attest',{envelope:env}),null,2)
+})
+$('shStatus').onclick=run(async()=>{
+ $('shMsg').textContent=JSON.stringify(await fetch('/api/swarmholler').then(r=>r.json()),null,2)
+})
+$('shSearch').onclick=run(async()=>{
+ const r=await fetch('/api/swarmholler',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q:$('shQuery').value,limit:20})})
+ $('shMsg').textContent=JSON.stringify(await r.json(),null,2)
+})
+$('elLoad').onclick=run(async()=>{
+ const d=await fetch('/api/elephant').then(r=>r.json())
+ $('elEnabled').checked=!!d.enabled
+ $('elBudget').value=Math.round((d.budget_bytes||0)/1073741824)
+ $('elMinFree').value=Math.round((d.min_free_bytes||0)/1048576)
+ $('elMsg').textContent=JSON.stringify(d,null,2)
+})
+$('elSave').onclick=run(async()=>{
+ const d=await api('elephant',{
+  enabled:$('elEnabled').checked,
+  budget_bytes:Math.round(Number($('elBudget').value||0)*1073741824),
+  min_free_bytes:Math.round(Number($('elMinFree').value||1500)*1048576)
+ })
+ $('elMsg').textContent='已保存：\n'+JSON.stringify(d,null,2)
+})
+$('refresh').onclick=$('login').onclick=run(()=>refresh())
+$('search').onclick=run(async()=>refresh(await api('findbook',{q:$('q').value})))
+$('add').onclick=run(async()=>{
+ const f=$('file').files[0];if(!f||!f.size)throw Error('请选择非空文件')
+ if(!$('auth').checked)throw Error('请确认保存授权')
+ const meta={title:$('title').value,license:$('license').value,source:$('source').value,authorized:true}
+ await new Promise((resolve,reject)=>{
+ const x=new XMLHttpRequest();x.open('POST','/api/upload')
+ x.setRequestHeader('Content-Type','application/octet-stream')
+ x.setRequestHeader('Authorization','Bearer '+$('key').value.trim())
+ x.setRequestHeader('X-ZC-Meta',encodeURIComponent(JSON.stringify(meta)))
+ x.upload.onprogress=e=>msg(e.loaded===f.size?'正在校验并归档…':'上传 '+Math.floor(e.loaded*100/f.size)+'%')
+ x.onload=()=>x.status===200?resolve():reject(Error(x.response?.error||'上传失败'))
+ x.onerror=()=>reject(Error('连接中断，请重新上传'));x.responseType='json';x.send(f)
+ })
+ await refresh();msg('已入库并校验')
+ $('auth').checked=false;$('file').value=''
+})
+$('audit').onclick=run(async()=>{for(const b of state.books)await api('check',{id:b.id});await refresh()})
+$('scrub').onclick=run(async()=>{const r=await api('scrub',{repair:true});$('scrubMsg').textContent='巡检完成（已签名）：健康 '+r.ok+' / 修复 '+r.repaired+' / 异常 '+r.damaged+' · 耗时 '+r.elapsed_ms+' ms';await refresh()})
+$('reg').onclick=run(async()=>{const n=await api('register',{name:$('name').value,capacity:Number($('cap').value)});$('secret').textContent='节点密钥仅本次显示，请妥善保存：'+n.key;await refresh()})
+$('assign').onclick=run(async()=>{await change('assign',{book:$('book').value,node:$('node').value,authorized:$('copy').checked});$('copy').checked=false})
+$('feed').onclick=run(async()=>{const r=await api('feed',{format:'atom'}),a=document.createElement('a');a.download='zhicang.atom';a.href=URL.createObjectURL(new Blob([r.content],{type:r.type}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)})
+function saveJson(d,name){let a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+$('stage').onclick=run(async()=>{const v=await api('stage');saveJson(v.manifest,'volunteer.dcpm.json');msg('签名验证通过，已暂存，未执行。')})
+</script></html>

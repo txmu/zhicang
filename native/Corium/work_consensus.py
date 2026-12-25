@@ -1,0 +1,329 @@
+"""Governed native PoW block bytes and static/dynamic cumulative work policy.
+
+Supports both consensus/work-weight:2 (static difficulty) and
+consensus/work-weight:3 (deterministic integer dynamic difficulty retargeting).
+Native callers must still validate transactions and commit/rebuild atomically.
+This module never changes production consensus merely by being present.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import sqlite3
+import dna_protocol as DNA
+import recovery_consensus as Recovery
+import cooperative_protocol as Cooperative
+import cooperative_consensus as CooperativeConsensus
+from cryptography.hazmat.primitives import hashes,serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.exceptions import InvalidSignature
+from work_weight_policy import validate,commitment,verify_work,work_digest,integer,encoded,MAX_WEIGHT
+
+PACKAGE='consensus/work-weight:2'
+PACKAGE_V3='consensus/work-weight:3'
+PACKAGES=(PACKAGE,PACKAGE_V3)
+SCHEMA='corium.native-work-policy.v2'
+SCHEMA_V3='corium.native-work-policy.v3'
+PROOF='corium.native-block-work.v2'
+LEGACY=hashlib.sha256(b'Corium/native-pos/v108').hexdigest()
+# Recovery/work policies deployed with prior audited verifier pins remain
+# valid across additive upgrades. New proposals pin the current source digest.
+LEGACY_SOURCE_DIGESTS={
+    '5282e14c07d4c9adad1ccc3a8eb2e9a8ee4ca7ad566c416b3f4890148b28309b',
+    '66896a0359a91226ffa81235ec05cb2e287848e79e63e8fabb9d84b91be4f441',
+    '83d8b24f325cfa79c05d1bb4d1c9260ddd940f85fe84a2ba9f3762cd313cb151',
+    'b0fff1b0b832606e38f56edec90270fb7e84ecec4e2155eb18c3eaffc7f402d7',
+    '40ae1d03bdf7b891672d2aefa896353387008d1335e1ae2cd9d85759c7b55cc8',
+}
+EMBEDDED_SOURCE_DIGEST = None
+
+
+def require(test,message):
+    if not test:raise ValueError(message)
+
+
+def source_digest():
+    return EMBEDDED_SOURCE_DIGEST or hashlib.sha256(b'Corium/NativeWorkVerifier/v3\0'+b'\0'.join(Path(__file__).with_name(name).read_bytes() for name in ('work_consensus.py','work_weight_policy.py','dna_protocol.py','recovery_consensus.py','cooperative_protocol.py','cooperative_consensus.py'))).hexdigest()
+def policy_hash(value):return hashlib.sha256(b'Corium/NativeConsensusPolicy/v2\0'+encoded(value)).hexdigest()
+
+def loads(raw):
+    require(type(raw) is str and len(raw.encode())<=65536,'native work message budget')
+    def unique(pairs):
+        value={}
+        for key,item in pairs:
+            require(key not in value,'duplicate consensus field');value[key]=item
+        return value
+    return json.loads(raw,object_pairs_hook=unique,parse_constant=lambda value:(_ for _ in ()).throw(ValueError('nonfinite consensus number')))
+
+
+def eligible_network(network):require(type(network) is str and (network.startswith('test-') or network.startswith('ziokt-test-') or network in {'ziokt-main','mainnet'} or Recovery.is_declared_network(network)),'eligible network required')
+
+def check_policy(value,network,genesis):
+    eligible_network(network)
+    require(type(value) is dict,'exact native consensus policy')
+    schema=value.get('schema')
+    if schema==SCHEMA:
+        require(set(value)=={'schema','previous_policy','work_policy','checkpoint'},'exact native consensus policy')
+    elif schema==SCHEMA_V3:
+        require(set(value)=={'schema','previous_policy','work_policy','checkpoint','dynamic'},'exact native dynamic consensus policy')
+    else:
+        raise ValueError('exact native consensus policy')
+    policy=validate(value['work_policy']);require(policy['network']==network and policy['genesis']==genesis,'native network/genesis binding')
+    require(type(value['previous_policy']) is str and re.fullmatch('[a-f0-9]{64}',value['previous_policy']),'prior consensus commitment')
+    checkpoint=value['checkpoint'];require(type(checkpoint) is dict and set(checkpoint)=={'height','hash'},'governed checkpoint')
+    integer(checkpoint['height'],0,policy['activation_height']-1);require(type(checkpoint['hash']) is str and re.fullmatch('[a-f0-9]{64}',checkpoint['hash']),'checkpoint digest')
+    if schema==SCHEMA_V3:
+        dyn=value['dynamic']
+        require(type(dyn) is dict and set(dyn)=={'target_spacing','retarget_interval','damping_factor','min_bits','max_bits'},'exact dynamic difficulty parameters')
+        integer(dyn['target_spacing'],1,3600)
+        integer(dyn['retarget_interval'],2,2016)
+        integer(dyn['damping_factor'],2,8)
+        min_b=integer(dyn['min_bits'],1,240)
+        max_b=integer(dyn['max_bits'],min_b,240)
+        require(min_b<=policy['difficulty_bits']<=max_b,'initial difficulty bits outside dynamic bounds')
+    return value
+
+
+def dynamic_target(db,value,height):
+    """Deterministic integer difficulty retargeting for consensus/work-weight:3."""
+    policy=value['work_policy']
+    dyn=value['dynamic']
+    activation=policy['activation_height']
+    interval=dyn['retarget_interval']
+    spacing=dyn['target_spacing']
+    damping=dyn['damping_factor']
+    min_target=1<<(256-dyn['max_bits'])
+    max_target=(1<<(256-dyn['min_bits']))-1
+    target=1<<(256-policy['difficulty_bits'])
+    if height<activation+interval:
+        return target
+    epochs=(height-activation)//interval
+    for epoch in range(epochs):
+        start_h=activation+epoch*interval
+        end_h=start_h+interval-1
+        r0=db.execute('SELECT timestamp FROM blocks WHERE height=?',(start_h,)).fetchone()
+        r1=db.execute('SELECT timestamp FROM blocks WHERE height=?',(end_h,)).fetchone()
+        if r0 is None or r1 is None:
+            break
+        expected=spacing*(interval-1)
+        actual=max(1,int(r1[0])-int(r0[0]))
+        lo=max(1,expected//damping)
+        hi=expected*damping
+        clamped=lo if actual<lo else hi if actual>hi else actual
+        target=(target*clamped)//expected
+        if target<min_target:target=min_target
+        elif target>max_target:target=max_target
+    return target
+
+
+def dynamic_block_work(target):
+    return min(MAX_WEIGHT,max(1,(1<<256)//(target+1)))
+
+
+def proposal(db,network,payload,height):
+    pkg=payload.get('pkg_id')
+    require(pkg in PACKAGES,'native consensus package')
+    genesis=db.execute('SELECT hash FROM blocks WHERE height=0').fetchone();require(genesis is not None,'native genesis required')
+    value=check_policy(payload.get('work_consensus'),network,genesis[0])
+    require((pkg==PACKAGE and value['schema']==SCHEMA) or (pkg==PACKAGE_V3 and value['schema']==SCHEMA_V3),'package and consensus schema must match')
+    require(value['work_policy']['activation_height']>=(height+110 if height>1 else 0),'full governance window and enactment delay required')
+    require(payload.get('compute_program_hash')==policy_hash(value) and payload.get('verifier_script_hash')==source_digest(),'native consensus source/policy commitments')
+    checkpoint=value['checkpoint'];known=db.execute('SELECT hash FROM blocks WHERE height=? AND height<?',(checkpoint['height'],height)).fetchone();require(known is not None and known[0]==checkpoint['hash'],'checkpoint must precede governance proposal')
+    pending=db.execute("SELECT 1 FROM transactions t LEFT JOIN compute_engines e ON e.engine_id=t.hash WHERE t.type='propose_new_compute_engine' AND json_extract(t.data,'$.pkg_id') IN (?,?) AND t.block_height<? AND (t.block_height+110>=? OR (e.is_active=1 AND json_extract(t.data,'$.work_consensus.work_policy.activation_height')>?)) LIMIT 1",(PACKAGE,PACKAGE_V3,height,height,height)).fetchone();require(pending is None,'prior work transition must resolve before another proposal')
+    previous=active(db,network,height,validate_previous=False)
+    require(value['previous_policy']==(policy_hash(previous) if previous else LEGACY),'consensus predecessor changed')
+    return value
+
+
+def active(db,network,height,validate_previous=True):
+    if not (network.startswith('test-') or network.startswith('ziokt-test-') or network in {'ziokt-main','mainnet'} or Recovery.is_declared_network(network)):return None
+    recovery=Recovery.declaration(network)
+    accepted_sources=LEGACY_SOURCE_DIGESTS|{source_digest()}
+    recovery_source=recovery['verifier_source_sha256'] if recovery and recovery['verifier_source_sha256'] in accepted_sources else source_digest()
+    baseline=Recovery.active(db,network,height,recovery_source,check_policy,LEGACY)
+    rows=db.execute("SELECT e.compute_program_hash,e.verifier_script_hash,t.data,t.block_height,t.hash,b.transactions FROM compute_engines e JOIN transactions t ON t.hash=e.engine_id LEFT JOIN blocks b ON b.height=t.block_height WHERE e.pkg_id IN (?,?) AND e.is_active=1 AND t.type='propose_new_compute_engine' AND t.block_height IS NOT NULL ORDER BY t.block_height,t.hash",(PACKAGE,PACKAGE_V3)).fetchall()
+    genesis=db.execute('SELECT hash FROM blocks WHERE height=0').fetchone();require(genesis is not None,'native genesis required')
+    accepted=[];previous=policy_hash(baseline) if baseline else LEGACY
+    for row in rows:
+        if recovery is not None and row['block_height']<=recovery['checkpoint']['height']:continue
+        try:payload=json.loads(row['data']);value=check_policy(payload.get('work_consensus'),network,genesis[0])
+        except (ValueError, KeyError, TypeError):continue
+        activation=value['work_policy']['activation_height']
+        if activation>height:continue
+        # A database confirmation flag is not evidence of canonical inclusion.
+        # The enclosing prefix must already have passed header/transaction replay.
+        try:included=loads(row[5]) if row[5] is not None else None
+        except (ValueError,TypeError):included=None
+        require(type(included) is list and included.count(row[4])==1,
+                'WORK_GOVERNANCE_NOT_COMMITTED: active proposal absent from canonical block')
+        require(row['block_height']<height,'work proposal must precede candidate block')
+        require(row['compute_program_hash']==policy_hash(value) and row['verifier_script_hash'] in accepted_sources and activation>=(row['block_height']+110 if row['block_height']>1 else 0),'active native governance commitment')
+        if validate_previous:require(value['previous_policy']==previous and (not accepted or activation>accepted[-1]['work_policy']['activation_height']),'native activation sequence')
+        checkpoint=value['checkpoint'];known=db.execute('SELECT hash FROM blocks WHERE height=?',(checkpoint['height'],)).fetchone();require(known is not None and known[0]==checkpoint['hash'],'governed checkpoint differs from native prefix')
+        accepted.append(value);previous=policy_hash(value)
+    return accepted[-1] if accepted else baseline
+
+
+def parent(db,hash_value):
+    row=db.execute('SELECT height,hash,timestamp,total_weight FROM blocks WHERE hash=?',(hash_value,)).fetchone();require(row is not None,'accepted native parent required')
+    return dict(row)
+
+
+def miner_key(value):
+    require(type(value) is str and len(value)<=1024,'bounded native public key')
+    key=serialization.load_pem_public_key(value.encode('ascii'))
+    require(isinstance(key,ec.EllipticCurvePublicKey) and isinstance(key.curve,ec.SECP256K1),'native secp256k1 required')
+    require(key.public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo).decode().rstrip('\n')==value,'canonical public key')
+    return key
+
+
+def signing_bytes(block):
+    schema=block.get('work',{}).get('schema')
+    domain=b'Corium/DNA/block/v1\0' if schema==Recovery.SIDE else b'Corium/Recovery/block/v3\0' if schema==Recovery.MAIN else b'Corium/NativeWorkBlock/v2\0'
+    return domain+encoded({k:v for k,v in block.items() if k!='signature'})
+
+
+def context(block):
+    proof=block['work'];body={k:v for k,v in block.items() if k not in {'signature','work'}}
+    body['work']={k:v for k,v in proof.items() if k!='nonce'}
+    return {'height':block['height'],'parent':block['previous_hash'],'body':hashlib.sha256(b'Corium/NativeWorkBody/v2\0'+encoded(body)).hexdigest(),'miner':block['validator']}
+
+
+def verify(db,network,block,expected):
+    require(type(block) is dict and set(block)=={'height','previous_hash','timestamp','validator','signature','transactions','work'},'exact native work block')
+    p=parent(db,block['previous_hash']);require(type(block['height']) is int and block['height']==p['height']+1,'native parent/height')
+    value=active(db,network,block['height']);require(value is not None,'work consensus is not active')
+    proof=block['work'];recovery=Recovery.declaration(network)
+    fields={'schema','activation','policy','miner_public_key','nonce'}
+    if recovery is not None:
+        fields.add('recovery')
+        if recovery['protocol']==Recovery.SIDE:fields.add('dna')
+    require(type(proof)is dict and set(proof)==fields and proof['schema']==(recovery['protocol'] if recovery else PROOF),'versioned native work proof')
+    if recovery:
+        require(proof['recovery']==Recovery.identity(recovery),'exact recovery chain binding')
+        if recovery['protocol']==Recovery.SIDE:
+            raw=Recovery.body(block,recovery)
+            require(DNA.restore(proof['dna'],DNA.digest(raw))==raw,'DNA duplex binds actual block and rules')
+    require(proof['activation']==policy_hash(value) and proof['policy']==commitment(value['work_policy']),'exact governed activation')
+    key=miner_key(proof['miner_public_key']);require(block['validator']==hashlib.sha256(proof['miner_public_key'].encode()).hexdigest(),'native miner identity')
+    integer(block['timestamp'],p['timestamp'],2**63-1)
+    txs=block['transactions'];require(type(txs) is list and len(txs)<=200 and all(type(tx) is str and re.fullmatch('[a-f0-9]{64}',tx) for tx in txs) and len(set(txs))==len(txs),'bounded unique transaction hashes')
+    if value['schema']==SCHEMA_V3:
+        target=dynamic_target(db,value,block['height'])
+        calculated=work_digest(value['work_policy'],context(block),proof['nonce'])
+        require(int(calculated,16)<target,'Nonce does not meet dynamic difficulty target')
+        weight=dynamic_block_work(target)
+        total_weight=p['total_weight']+weight
+        require(total_weight<=MAX_WEIGHT,'Cumulative chain work overflow')
+        result={'weight':weight,'total_weight':total_weight}
+    else:
+        result=verify_work(value['work_policy'],context(block),{'schema':'corium.sha256-work.v1','policy':proof['policy'],'nonce':proof['nonce']},network=network,genesis=value['work_policy']['genesis'],parent_weight=p['total_weight'])
+    raw=signing_bytes(block);require(type(expected) is str and hashlib.sha256(raw).hexdigest()==expected,'native work block identity')
+    signature=block['signature'];require(type(signature) is str and re.fullmatch('[a-f0-9]{16,144}',signature) and len(signature)%2==0,'bounded native DER signature')
+    key.verify(bytes.fromhex(signature),raw,ec.ECDSA(hashes.SHA256()))
+    return {'hash':expected,'height':block['height'],'validator':block['validator'],'total_weight':result['total_weight'],'work_weight':result['weight'],'consensus_policy':policy_hash(value),'work_verified':True,'transactions_validated_by_native_caller':False}
+
+
+def mine(db,network,key_file,previous,timestamp,transactions,attempts=100000,start_nonce=0):
+    p=parent(db,previous);value=active(db,network,p['height']+1);require(value is not None,'work consensus is not active')
+    integer(attempts,1,1000000);integer(start_nonce,0,2**64-attempts)
+    key=serialization.load_pem_private_key(Path(key_file).read_bytes(),password=None)
+    require(isinstance(key,ec.EllipticCurvePrivateKey) and isinstance(key.curve,ec.SECP256K1),'native private key required')
+    public=key.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo).decode().rstrip('\n')
+    block={'height':p['height']+1,'previous_hash':previous,'timestamp':timestamp,'validator':hashlib.sha256(public.encode()).hexdigest(),'signature':'','transactions':transactions,'work':{'schema':PROOF,'activation':policy_hash(value),'policy':commitment(value['work_policy']),'miner_public_key':public,'nonce':0}}
+    recovery=Recovery.declaration(network)
+    if recovery:
+        block['work']['schema']=recovery['protocol'];block['work']['recovery']=Recovery.identity(recovery)
+        if recovery['protocol']==Recovery.SIDE:block['work']['dna']=DNA.duplex(Recovery.body(block,recovery))
+    ctx=context(block)
+    target=dynamic_target(db,value,block['height']) if value['schema']==SCHEMA_V3 else (1<<(256-value['work_policy']['difficulty_bits']))
+    for nonce in range(start_nonce,start_nonce+attempts):
+        if int(work_digest(value['work_policy'],ctx,nonce),16)>=target:continue
+        block['work']['nonce']=nonce;raw=signing_bytes(block);identity=hashlib.sha256(raw).hexdigest();block['signature']=key.sign(raw,ec.ECDSA(hashes.SHA256())).hex()
+        return {'block':block,**verify(db,network,block,identity)}
+    raise ValueError('bounded mining work exhausted')
+
+
+def record(db,network,block,identity):
+    result=verify(db,network,block,identity)
+    row=db.execute('SELECT height,previous_hash,timestamp,validator,signature,transactions,total_weight FROM blocks WHERE hash=?',(identity,)).fetchone();require(row is not None,'native block must already be committed in the enclosing transaction')
+    require(dict(row)=={'height':block['height'],'previous_hash':block['previous_hash'],'timestamp':block['timestamp'],'validator':block['validator'],'signature':block['signature'],'transactions':json.dumps(block['transactions'],separators=(',',':')),'total_weight':result['total_weight']},'stored native block fields differ')
+    old=db.execute('SELECT proof FROM block_work WHERE hash=?',(identity,)).fetchone();require(old is None or json.loads(old[0])==block['work'],'native proof identity conflict')
+    db.execute('INSERT OR IGNORE INTO block_work VALUES(?,?)',(identity,encoded(block['work']).decode()));return result
+
+
+def stored(db,identity):
+    row=db.execute('SELECT height,previous_hash,timestamp,validator,signature,transactions FROM blocks WHERE hash=?',(identity,)).fetchone();require(row is not None,'stored native block required')
+    value=dict(row);value['transactions']=json.loads(value['transactions']);proof=db.execute('SELECT proof FROM block_work WHERE hash=?',(identity,)).fetchone()
+    if proof:value['work']=json.loads(proof[0])
+    return value
+
+
+def inclusion_audit(db,pending_txs,current_height,max_wait_blocks=6):
+    """Objective transaction-censorship watchdog: flags valid pending txs overdue beyond max_wait_blocks."""
+    integer(current_height,0,2**32-1);integer(max_wait_blocks,1,10000)
+    require(isinstance(pending_txs,list) and len(pending_txs)<=1000,'bounded pending transaction list required')
+    confirmed,pending,overdue=[],[],[]
+    for item in pending_txs:
+        require(isinstance(item,dict) and {'tx_hash','seen_height'}<=set(item),'pending entry requires tx_hash and seen_height')
+        txh=item['tx_hash'];seen=integer(item['seen_height'],0,current_height)
+        require(type(txh) is str and re.fullmatch('[a-f0-9]{64}',txh),'valid 64-hex tx_hash required')
+        row=db.execute('SELECT block_height FROM transactions WHERE hash=? AND block_height IS NOT NULL',(txh,)).fetchone()
+        if row is not None:
+            confirmed.append({'tx_hash':txh,'block_height':int(row[0])})
+        else:
+            wait=current_height-seen
+            entry={'tx_hash':txh,'seen_height':seen,'wait_blocks':wait}
+            pending.append(entry)
+            if wait>=max_wait_blocks:
+                overdue.append(entry)
+    return {'checked':len(pending_txs),'confirmed':len(confirmed),'pending':len(pending),'overdue':overdue,'censorship_alert':bool(overdue),'max_wait_blocks':max_wait_blocks}
+
+
+def cooperative_state_at(db,network,height):
+    return CooperativeConsensus.state_at(db,network,height)
+
+
+def main(args):
+    action,path,network=args[:3]
+    with sqlite3.connect(path) as db:
+        db.row_factory=sqlite3.Row
+        if action=='transaction-bytes':
+            value=Recovery.declaration(network)
+            print(Recovery.transaction_bytes(value,network,args[3],args[4],int(args[5]),args[6],int(args[7])))
+            return
+        elif action in {'cooperative-validate','cooperative-apply','cooperative-state'}:
+            height=int(args[3])
+            if action=='cooperative-state':
+                state=cooperative_state_at(db,network,height)
+                result={'state':state,'state_root':Cooperative.state_root(state),'height':height,
+                        'asset_state_root':CooperativeConsensus.asset_state_root(db),
+                        'accounts':{cid:CooperativeConsensus.account(state['chain'],cid) for cid in state['cooperatives']}}
+            else:
+                changed=CooperativeConsensus.apply_command(db,network,DNA.loads(args[4]),height,action=='cooperative-apply')
+                result={'state_root':Cooperative.state_root(changed),'native_application':action=='cooperative-apply'}
+        elif action=='proposal':result=proposal(db,network,loads(args[3]),int(args[4]))
+        elif action=='preactivate':
+            enabled=network.startswith('test-') or network.startswith('ziokt-test-') or network in {'ziokt-main','mainnet'} or Recovery.is_declared_network(network)
+            due=db.execute("SELECT 1 FROM scheduled_state_changes WHERE enactment_height=? AND type='propose_new_compute_engine' AND json_extract(data,'$.pkg_id') IN (?,?) LIMIT 1",(int(args[3]),PACKAGE,PACKAGE_V3)).fetchone() if enabled else None
+            result={'required':bool(due)}
+        elif action=='mode':
+            value=active(db,network,int(args[3]))
+            mode='pow-v3' if (value and value.get('schema')==SCHEMA_V3) else 'pow-v2' if value else 'legacy-pos'
+            result={'mode':mode,'policy':policy_hash(value) if value else LEGACY}
+        elif action=='mine':result=mine(db,network,args[3],args[4],int(args[5]),json.loads(args[6]))
+        elif action=='verify':result=verify(db,network,loads(args[3]),args[4])
+        elif action=='verify-file':
+            path=Path(args[3]);require(path.is_file() and path.stat().st_size<=65536,'native block file budget');result=verify(db,network,loads(path.read_text()),args[4])
+        elif action=='record':result=record(db,network,loads(args[3]),args[4])
+        elif action=='stored':result=stored(db,args[3])
+        elif action=='inclusion-audit':result=inclusion_audit(db,loads(args[3]),int(args[4]),int(args[5]) if len(args)>5 else 6)
+        elif action=='fork-guard':
+            tip=db.execute('SELECT max(height) FROM blocks').fetchone()[0];value=active(db,network,tip);ancestor=db.execute('SELECT height FROM blocks WHERE hash=?',(args[3],)).fetchone();require(ancestor is not None,'known native ancestor')
+            require(value is None or ancestor[0]>=value['checkpoint']['height'],'governed native checkpoint boundary');result={'allowed':True}
+        else:raise ValueError('unknown native work action')
+    print(json.dumps(result,separators=(',',':')))
+
+
+if __name__=='__main__':main(__import__('sys').argv[1:])

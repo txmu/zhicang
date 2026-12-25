@@ -1,0 +1,12 @@
+{
+  "genesis_validators": [
+    {
+      "public_key": "-----BEGIN PUBLIC KEY-----\nMFYwEAYHKoZIzj0CAQYFK4EEAAoDQgAEcMK7J7NYd12Q5vJBbYmCwrdmZNZaCL0y\ndrSsrn3iQQV5gAszqtidTd6/uOHK3PboV6gR5eCr/rCX5g6bkkYUtQ==\n-----END PUBLIC KEY-----",
+      "stake": 1000
+    }
+  ],
+  "nomen_genesis_commitment": {
+    "reservations_payload": "[{\"domains\":[\"corium\",\"nomen\",\"status\"],\"owner_id\":\"38fe1d1752c9bfa329995d88df1e0170564af3726186b41081bde6a657fbc39f\",\"nns_maturity_height\":1}]",
+    "signature": "3045022063de42f71b991e805fc9b45edfb9ca6a8710cb72e5f6ee5943b6e66e0891fa59022100a628465538ccdc51e7d0f566b289f212f54496340df0bbba0f69cd0159cbc817"
+  }
+}

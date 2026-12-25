@@ -1,0 +1,87 @@
+'use strict';
+const $=id=>document.getElementById(id);
+let identityEpoch=0,readerGeneration=0;
+let ssoMode=false,token='',currentGroup='',currentArticle=null,currentBook=null,readingSize=16,replyTo=[];
+function status(message){$('status').textContent=message;}
+function applicationClient(){const epoch=identityEpoch,client=new ZioktApplicationClient({endpoint:location.origin,token,sessionMode:ssoMode});for(const method of ['call','upload','download']){const original=client[method].bind(client);client[method]=async(...args)=>{if(epoch!==identityEpoch)throw Error('SESSION_CHANGED');const result=await original(...args);if(epoch!==identityEpoch)throw Error('SESSION_CHANGED');return result;};}return client;}
+async function api(operation,args={}){return applicationClient().call(operation,args);}
+
+function action(fn){return async event=>{event?.preventDefault();const button=event?.submitter;if(button)button.disabled=true;try{await fn(event);}catch(error){status(error.message);}finally{if(button)button.disabled=false;}};}
+function element(tag,value){const el=document.createElement(tag);if(value!==undefined)el.textContent=value;return el;}
+function button(label,fn){const el=element('button',label);el.addEventListener('click',action(fn));return el;}
+function tab(news){$('library').hidden=news;$('news').hidden=!news;$('library-tab').setAttribute('aria-pressed',String(!news));$('news-tab').setAttribute('aria-pressed',String(news));}
+$('library-tab').onclick=()=>tab(false);$('news-tab').onclick=action(async()=>{tab(true);await groups();});
+$('theme').onclick=()=>document.body.classList.toggle('light');
+async function connectToken(value,useSso=false){identityEpoch++;readerGeneration++;ssoMode=useSso;token=useSso?"session":value;$('credential').value='';currentBook=null;currentArticle=null;replyTo=[];$('reader').hidden=true;$('reader-text').replaceChildren();$('reader').querySelector('[data-personal]')?.remove();for(const id of ['books','groups','articles','article-title','article-meta','article-body','article-attachments'])$(id).replaceChildren();$('reply').disabled=true;document.body.classList.toggle('guest',!token);await books();await groups();await openDeepLink();status(token?'已连接应用服务':'公开只读浏览');}
+$('connect').onsubmit=action(async()=>connectToken($('credential').value));
+async function downloadBook(book){status('正在下载 '+book.title+'…');const result=await applicationClient().download(book.file_id,{progress:(done,total)=>status('下载 '+Math.round(done/Math.max(1,total)*100)+'%')});let filename=book.title;if(!filename.includes('.')){const ext=result.metadata?.name?.includes('.')?result.metadata.name.slice(result.metadata.name.lastIndexOf('.')):({'application/epub+zip':'.epub','application/pdf':'.pdf','application/vnd.comicbook+zip':'.cbz','application/zip':'.zip','text/plain':'.txt','text/markdown':'.md'}[result.metadata?.mime]||'');if(ext)filename+=ext;}const link=element('a','保存 '+filename),url=URL.createObjectURL(result.blob);link.href=url;link.download=filename;document.body.append(link);link.click();setTimeout(()=>{URL.revokeObjectURL(url);link.remove();},60000);status('文件校验通过并已开始下载');}
+async function books(){const data=await api('library.search',{query:$('query').value,limit:30,offset:0,locale:document.documentElement.lang});$('books').replaceChildren();for(const book of data.items){const card=element('article');card.className='card';card.append(element('h3',book.title),element('p',(book.authors||[]).join(' · ')),element('small',`${book.visibility==='private'?'私人藏书':'公开'} · ${book.file?.mime||'文件'} · ${book.local?'本地书目':'联邦书目，下载可用性待验证'}`),element('small',`来源 ${book.origin?.slice(0,16)||''}`),button('阅读',()=>read(book)),button('下载',()=>downloadBook(book)));$('books').append(card);}if(!data.items.length)$('books').append(element('p','未找到书目。可以上传你有权保存或传播的文件。'));}
+$('search').onsubmit=action(books);
+function hex(bytes){return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');}
+function b64(bytes){let value='';for(const b of bytes)value+=String.fromCharCode(b);return btoa(value);}
+$('publish').onsubmit=action(async()=>{const form=new FormData($('publish')),file=form.get('file');if(file.size>16*1024*1024)throw Error('浏览器上传限 16 MiB；大文件请使用流式命令行客户端。');let mime=file.type||'';const lowerName=(file.name||'').toLowerCase();if(!mime||mime==='application/octet-stream'||mime==='application/zip'||mime==='application/x-zip-compressed'){if(lowerName.endsWith('.epub'))mime='application/epub+zip';else if(lowerName.endsWith('.cbz')||lowerName.endsWith('.cbr'))mime='application/vnd.comicbook+zip';else if(lowerName.endsWith('.pdf'))mime='application/pdf';else if(lowerName.endsWith('.txt'))mime='text/plain';else if(lowerName.endsWith('.md'))mime='text/markdown';else if(lowerName.endsWith('.html')||lowerName.endsWith('.htm'))mime='text/html';else if(lowerName.endsWith('.zip'))mime='application/zip';}const digest='sha256:'+hex(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()));const upload=crypto.randomUUID();await api('content.upload.begin',{upload,size:file.size,digest,mime:mime||'application/octet-stream',name:file.name});for(let position=0,start=0;start<file.size;position++,start+=16384){await api('content.upload.put',{upload,position,data:b64(new Uint8Array(await file.slice(start,start+16384).arrayBuffer()))});$('upload-progress').value=Math.min(100,(start+16384)/file.size*100);}const object=await api('content.upload.finish',{upload});await api('library.publish',{metadata:{work_id:form.get('work'),edition_id:form.get('edition'),file_id:object.id,title:form.get('title'),authors:[form.get('author')],license:form.get('license'),visibility:form.get('visibility')}});$('upload-progress').value=100;status('文件与书目已持久保存');await books();});
+async function read(book){const generation=++readerGeneration;const bookApi=async(...args)=>{const result=await api(...args);if(generation!==readerGeneration)throw Error('READER_CHANGED');return result;};currentBook=book;$('reader-text')._readerLifetime=Symbol('reader');$('reader-text')._zioktReader=null;const oldPersonal=$('reader').querySelector('[data-personal]');oldPersonal?.remove();if(token){const personal=element('details'),panel=element('section');personal.dataset.personal='true';personal.append(element('summary','我的笔记与藏书'),panel);$('reader').append(personal);ZioktPersonalViews.library(panel,{call:bookApi,book,language:'zh',status,position:()=>$('reader-text')._zioktReader?.position()||({offset:$('reader-text').scrollTop}),navigate:anchor=>$('reader-text')._zioktReader?$('reader-text')._zioktReader.navigate(anchor):$('reader-text').scrollTop=anchor.offset||0});}$('reader').hidden=false;$('reader-title').textContent=book.title;$('reader-text').textContent='';$('reader-notice').textContent='正在读取…';let mounted=false;try{const control=await ZioktDocumentReader.mount($('reader-text'),{call:bookApi,id:book.id,language:'zh',status});$('reader-text')._zioktReader=control;$('reader-notice').textContent='分页阅读：文本与隔离渲染页面，不执行脚本或加载远程资源。';if(token){const state=await bookApi('library.reading.get',{id:book.id});if(state.settings.chapter!==undefined)await control.navigate(state.settings);}mounted=true;}catch(_){}if(mounted)return;const info=await bookApi('content.object.info',{id:book.file_id});if(info.size>16*1024*1024)throw Error('此文件请通过流式客户端或 HTTP Range 下载；浏览器阅读限 16 MiB。');const parts=[];for(let position=0;position<Math.ceil(info.size/16384);position++){const result=await bookApi('content.object.get',{id:book.file_id,position});parts.push(Uint8Array.from(atob(result.data),c=>c.charCodeAt(0)));}const blob=new Blob(parts,{type:'application/octet-stream'});const bytes=await blob.arrayBuffer();if('sha256:'+hex(await crypto.subtle.digest('SHA-256',bytes))!==info.digest)throw Error('文件校验失败');if(['text/plain','text/markdown','text/html'].includes(info.mime)||info.mime?.startsWith('text/')){
+$('reader-text').textContent=new TextDecoder().decode(bytes);$('reader-notice').textContent='内容已校验。HTML 与 Markdown 以安全文本阅读。';if(token){const state=await bookApi('library.reading.get',{id:book.id});$('reader-text').scrollTop=state.settings.scroll||0;}}else{$('reader-notice').textContent='此格式请下载后使用对应阅读器打开。';const a=element('a','下载已校验文件');const url=URL.createObjectURL(blob);let dlName=book.title;if(!dlName.includes('.')&&info.name?.includes('.'))dlName+=info.name.slice(info.name.lastIndexOf('.'));a.href=url;a.download=dlName;a.addEventListener('click',()=>setTimeout(()=>URL.revokeObjectURL(url),60000),{once:true});$('reader-text').append(a);}}
+$('larger').onclick=()=>{$('reader-text').style.fontSize=(readingSize=Math.min(32,readingSize+2))+'px';};
+$('reader-close').onclick=()=>{$('reader').hidden=true;};
+$('bookmark').onclick=action(async()=>{if(!currentBook)return;await api('library.reading.save',{id:currentBook.id,state:{scroll:$('reader-text').scrollTop,font:readingSize,...($('reader-text')._zioktReader?.position()||{})}});status('阅读位置已保存');});
+async function groups(){const data=await api('netnews.groups');$('groups').replaceChildren();for(const group of data.items)$('groups').append(button(group.name,()=>articles(group.name)));}
+$('refresh-groups').onclick=action(groups);
+async function articles(name){currentGroup=name;$('group-title').textContent=name;$('group-feed').hidden=false;$('group-feed').href='/feeds/netnews.atom?group='+encodeURIComponent(name);$('post').elements.group.value=name;$('subscribe').disabled=false;const data=await api('netnews.articles',{group:name,low:1,limit:100});$('articles').replaceChildren();for(const article of data.items)$('articles').append(button(`${article.number} · ${article.subject}`,()=>showArticle(article)));if(!data.items.length)$('articles').append(element('p','暂无文章'));}
+function showArticle(article){currentArticle=article;$('article-title').textContent=article.subject;$('article-meta').textContent=article.from+' · '+article.date;$('article-body').textContent=article.body;$('article-attachments').replaceChildren();if(token)ZioktPersonalViews.readstate($('article-attachments'),{call:api,article:article.message_id,language:'zh',status});for(const attachment of article.attachments||[]){const row=element('div');row.append(element('p',attachment.name+' · '+attachment.size+' bytes'),button('下载并校验附件',async()=>{const result=await applicationClient().download(attachment.id,{progress:(done,total)=>status('附件下载 '+Math.round(done/Math.max(1,total)*100)+'%')});const link=element('a','保存 '+attachment.name),url=URL.createObjectURL(result.blob);link.href=url;link.download=attachment.name;row.append(link);link.click();setTimeout(()=>{URL.revokeObjectURL(url);link.remove();},60000);}));$('article-attachments').append(row);}$('reply').disabled=false;}
+$('new-group').onsubmit=action(async()=>{const data=new FormData($('new-group'));await api('netnews.group.create',{name:data.get('name'),description:data.get('description'),visibility:'public',posting:'members',retention:2592000});await groups();status('新闻组已创建');});
+$('subscribe').onclick=action(async()=>{await api('content.subscription.save',{kind:'newsgroup',target:currentGroup,settings:{metadata:true,body:true,attachments:false}});status('订阅偏好已保存；此设置不会自动下载附件');});
+$('reply').onclick=()=>{replyTo=[...(currentArticle.references||[]),currentArticle.message_id].slice(-32);$('post').elements.subject.value='Re: '+currentArticle.subject;$('post').elements.body.focus();};
+$('post').onsubmit=action(async()=>{const data=new FormData($('post')),files=[...$('post').elements.attachments.files];if(files.length>8)throw Error('最多 8 个附件');const attachments=[];for(const file of files){const object=await applicationClient().upload(file,{progress:(done,total)=>status('上传附件 '+Math.round(done/Math.max(1,total)*100)+'%')});attachments.push({id:object.id,name:file.name});}await api('netnews.post',{groups:[data.get('group')],subject:data.get('subject'),body:data.get('body'),references:replyTo,attachments});replyTo=[];$('post').elements.body.value='';$('post').elements.attachments.value='';await articles(data.get('group'));status('文章已持久发布');});
+
+let optimizationRevision=0;
+const optimizationFields={enabled:['启用可选优化'],sqlite_cache_kib:['数据库缓存（KiB）',256,16384],search_prefix:['前缀搜索'],search_fuzzy:['模糊搜索'],search_group_works:['按作品聚合'],search_page_limit:['搜索结果上限',10,100],transfer_parallelism:['并行分块数',1,4],transfer_prefer_verified_sources:['优先已验证来源'],transfer_quarantine_seconds:['损坏来源隔离（秒）',0,3600],transfer_retries:['下载重试次数',0,2],collect_expired_uploads:['清理过期未完成上传'],nntp_max_range:['NNTP 查询范围上限',10,1000]};
+async function loadOptimization(){const result=await api('optimization.get');optimizationRevision=result.account_revision;$('optimization-fields').replaceChildren();for(const [key,[text,min,max]] of Object.entries(optimizationFields)){const label=element('label',text),input=element('input');input.name=key;input.type=min===undefined?'checkbox':'number';if(min===undefined)input.checked=result.settings[key];else{input.min=min;input.max=max;input.value=result.settings[key];input.required=true;}label.append(input);$('optimization-fields').append(label);}$('optimization-form').hidden=false;}
+$('load-optimization').onclick=action(loadOptimization);
+$('optimization-form').onsubmit=action(async()=>{const settings={};for(const [key,[,min]] of Object.entries(optimizationFields)){const input=$('optimization-form').elements[key];settings[key]=min===undefined?input.checked:Number(input.value);}await api('optimization.configure',{settings,revision:optimizationRevision});await loadOptimization();status('优化设置已持久保存');});
+$('disable-optimization').onclick=action(async()=>{await api('optimization.configure',{settings:{enabled:false},revision:optimizationRevision});await loadOptimization();status('优化已关闭，已恢复基线');});
+
+document.body.classList.add('guest');$('connect').elements.credential.placeholder='公开浏览无需凭证；写入操作请用独立应用凭证';books().then(groups).then(openDeepLink).then(()=>{if(!token)status('公开只读浏览');}).catch(()=>{if(!token)status('公开服务尚未连接，或该内容需要登录');});
+
+$('signin-toggle').onclick=()=>{document.body.classList.remove('guest');$('credential').focus();};
+
+async function openDeepLink(){const query=new URLSearchParams(location.search);if(query.has('book')){const book=await api('library.get',{id:query.get('book')});tab(false);await read(book);}else if(query.has('article')){const article=await api('netnews.get',{id:query.get('article')});tab(true);await articles(article.newsgroups[0]);showArticle(article);}}
+
+$('account-show').onclick=()=>{const show=$('account-password').type==='password';$('account-password').type=show?'text':'password';$('account-show').setAttribute('aria-pressed',String(show));$('account-show').textContent=show?'隐藏密码':'显示密码';};
+$('account-form').onsubmit=async event=>{event.preventDefault();const mode=event.submitter?.value;if(!['register','login'].includes(mode))return;const buttons=[...$('account-form').querySelectorAll('button')];buttons.forEach(button=>button.disabled=true);$('account-status').textContent=mode==='register'?'正在创建账户…':'正在登录…';try{const response=await fetch('/api/accounts/'+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('account-name').value,password:$('account-password').value})});const result=await response.json();if(!response.ok)throw Error(response.status===429?'请求较多，请一分钟后重试。':mode==='register'?'账户未创建，请检查用户名和密码要求，或换一个用户名。':'登录未成功，请检查用户名和密码。');$('account-password').value='';await connectToken(result.token);$('account-status').textContent='已登录：'+result.account;$('account-panel').open=false;}catch(error){$('account-status').textContent=error.message;}finally{buttons.forEach(button=>button.disabled=false);}};
+
+
+(() => {
+  const smallerBtn = document.getElementById('smaller');
+  const readerText = document.getElementById('reader-text');
+  if (smallerBtn && readerText) {
+    smallerBtn.addEventListener('click', () => {
+      const cur = parseFloat(getComputedStyle(readerText).fontSize) || 16;
+      readerText.style.fontSize = Math.max(12, Math.round(cur - 2)) + 'px';
+    });
+  }
+  document.addEventListener('keydown', (ev) => {
+    const tag = (ev.target && ev.target.tagName) || '';
+    const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    if (ev.key === '/' && !typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      const q = document.getElementById('query');
+      if (q && !q.closest('[hidden]')) { ev.preventDefault(); q.focus(); }
+    } else if (ev.key === 'Escape') {
+      const closeBtn = document.getElementById('reader-close');
+      const reader = document.getElementById('reader');
+      if (closeBtn && reader && !reader.hidden) closeBtn.click();
+    }
+  });
+})();
+
+// Optional same-origin SSO, still requires an explicit native ordinary-account link.
+async function contentSso(op){
+  const headers={'Content-Type':'application/json'};
+  if(op!=='session') {if(!token||ssoMode)throw Error('请先用原生普通账户登录');headers.Authorization='Bearer '+token;}
+  const response=await fetch('/api/accounts/sso/'+op,{method:'POST',headers,body:'{}',credentials:'same-origin',redirect:'error'});
+  if(!response.ok)throw Error('身份会话或原生账户关联未通过');return response.json();
+}
+$('sso-connect').onclick=action(async()=>{await contentSso('session');await connectToken('',true);});
+$('sso-link').onclick=action(async()=>{await contentSso('link');status('原生账户关联成功');});
+$('sso-unlink').onclick=action(async()=>{await contentSso('unlink');status('原生账户关联已解除');});
+$('sso-local-exit').onclick=action(async()=>connectToken(''));

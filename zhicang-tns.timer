@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh local TNS discovery
+[Timer]
+OnBootSec=45s
+OnCalendar=*-*-* *:10:00
+Persistent=true
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=Commit public metadata on SaveAnna
+[Timer]
+OnBootSec=2min
+OnCalendar=*-*-* *:23:00
+AccuracySec=3s
+Persistent=true
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知藏 · 桌面客户端 (qBittorrent 风格工作台)</title>
+<style>
+:root{--bg:#f4f5f2;--panel:#ffffff;--bar:#edf1ee;--border:#d4ddd7;--fg:#17322e;--muted:#5a706b;--accent:#156653;--hover:#e7f3ee;--sel:#d8ece4}
+[data-theme="dark"]{--bg:#141b19;--panel:#1c2522;--bar:#18201d;--border:#2d3d38;--fg:#e3ece8;--muted:#96ada6;--accent:#239378;--hover:#243530;--sel:#1e453b}
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;overflow:hidden}
+body{display:flex;flex-direction:column}
+.toolbar{display:flex;align-items:center;gap:6px;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap}
+.toolbar b{font-size:15px;margin-right:6px;color:var(--accent)}
+.toolbar .sp{flex:1}
+button,input,select{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:5px;padding:4px 10px}
+button{cursor:pointer}button:hover{background:var(--hover);border-color:var(--accent)}
+.primary{background:var(--accent);color:#fff;border-color:var(--accent)}.primary:hover{opacity:.9;background:var(--accent)}
+.workspace{flex:1;display:flex;min-height:0}
+.sidebar{width:235px;min-width:190px;max-width:300px;background:var(--panel);border-right:1px solid var(--border);overflow:auto;padding:8px 6px;user-select:none}
+.sidebar h4{margin:10px 6px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}
+.sitem{display:flex;justify-content:space-between;align-items:center;padding:5px 8px;border-radius:5px;cursor:pointer}
+.sitem:hover{background:var(--hover)}.sitem.active{background:var(--sel);font-weight:600}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.searchbar{display:flex;gap:6px;padding:6px 8px;background:var(--bar);border-bottom:1px solid var(--border);flex-wrap:wrap}
+.searchbar input{flex:1;min-width:180px}
+.tablewrap{flex:1;overflow:auto;background:var(--panel)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--border);text-align:left;white-space:nowrap}
+th{position:sticky;top:0;background:var(--bar);color:var(--muted);font-weight:600;z-index:1}
+td:first-child{white-space:normal;min-width:240px;max-width:520px;overflow-wrap:anywhere}
+tr:hover td{background:var(--hover)}
+.inspector{height:245px;min-height:170px;display:flex;flex-direction:column;border-top:2px solid var(--border);background:var(--panel)}
+.tabbar{display:flex;gap:2px;padding:4px 8px 0;background:var(--bar);border-bottom:1px solid var(--border);overflow-x:auto}
+.tab{padding:5px 12px;border:1px solid transparent;border-bottom:0;border-radius:5px 5px 0 0;cursor:pointer;color:var(--muted);white-space:nowrap}
+.tab.active{background:var(--panel);border-color:var(--border);color:var(--fg);font-weight:600}
+.tabpane{flex:1;overflow:auto;padding:10px 12px;display:none}.tabpane.active{display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px}
+.kv{background:var(--bar);border:1px solid var(--border);border-radius:6px;padding:8px}
+.kv small{display:block;color:var(--muted);font-size:11px}.kv strong{font-size:14px;overflow-wrap:anywhere}
+.pbar{height:10px;background:var(--bar);border-radius:5px;overflow:hidden;margin:6px 0;border:1px solid var(--border)}
+.pbar>span{display:block;height:100%;background:var(--accent)}
+.formrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.formrow label{display:flex;align-items:center;gap:4px}
+pre{margin:6px 0 0;background:var(--bar);border:1px solid var(--border);border-radius:6px;padding:8px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+.statusbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:4px 10px;background:var(--bar);border-top:1px solid var(--border);font-size:12px;color:var(--muted);flex-wrap:wrap}
+#toast{color:var(--accent);font-weight:600}
+@media(max-width:760px){.sidebar{display:none}.inspector{height:260px}}
+</style>
+<body>
+<div class="toolbar">
+  <b>◩ 知藏 1.1</b>
+  <button id="btnRefresh" class="primary">刷新</button>
+  <button id="btnScrub">位腐烂巡检</button>
+  <button id="btnCsv">导出 CSV</button>
+  <a href="/explorer"><button type="button">区块浏览器</button></a>
+  <a href="/opds"><button type="button">OPDS 1.2</button></a>
+  <a href="/manage"><button type="button">完整管理台</button></a>
+  <a href="/"><button type="button">观察站首页</button></a>
+  <span class="sp"></span>
+  <span id="toast"></span>
+  <input id="adminKey" type="password" placeholder="管理员密钥 (操作时填)" style="width:170px">
+  <button id="btnTheme">深色 / 浅色</button>
+</div>
+
+<div class="workspace">
+  <aside class="sidebar" id="sidebar"></aside>
+  <section class="main">
+    <div class="searchbar">
+      <input id="q" placeholder="Swarmholler 本地 FTS5 实时检索（名称 / 来源）...">
+      <select id="maxGb"><option value="">全部容量</option><option value="10">≤ 10 GB</option><option value="50">≤ 50 GB</option><option value="200">≤ 200 GB</option></select>
+      <select id="sort"><option value="seeders_asc">做种最少优先</option><option value="relevance">相关性 (BM25)</option><option value="size_asc">容量最小</option><option value="size_desc">容量最大</option><option value="seeders_desc">做种最多</option></select>
+      <button id="btnSearch" class="primary">检索</button>
+      <span id="hitCount" style="align-self:center;color:var(--muted)"></span>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>资源包名称</th><th>来源</th><th>状态</th><th>做种数</th><th>较上次</th><th>容量 GB</th><th>类型</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div class="inspector">
+      <div class="tabbar" id="tabbar">
+        <div class="tab active" data-tab="tGeneral">常规 (General)</div>
+        <div class="tab" data-tab="tTasks">Save Anna 任务</div>
+        <div class="tab" data-tab="tPolicy">限速与 NAT</div>
+        <div class="tab" data-tab="tElephant">Elephant 闲置存储</div>
+        <div class="tab" data-tab="tArchive">私有馆藏 & BagIt</div>
+        <div class="tab" data-tab="tChain">区块时间线 & 互证</div>
+      </div>
+
+      <div class="tabpane active" id="tGeneral"><div class="grid" id="generalGrid"></div><pre id="generalMeta"></pre></div>
+
+      <div class="tabpane" id="tTasks"><div class="grid" id="taskGrid"></div><div class="pbar"><span id="taskBar" style="width:0%"></span></div><pre id="taskDetail"></pre></div>
+
+      <div class="tabpane" id="tPolicy">
+        <div class="formrow">
+          <label>上传 KiB/s <input type="number" id="pUp" min="0" style="width:90px"></label>
+          <label>下载 KiB/s <input type="number" id="pDown" min="0" style="width:90px"></label>
+          <label>最大连接 <input type="number" id="pConn" min="0" style="width:80px"></label>
+          <label>并发下载 <input type="number" id="pAd" min="0" style="width:70px"></label>
+          <label>并发做种 <input type="number" id="pAs" min="0" style="width:70px"></label>
+          <label>停滞重公告(秒) <input type="number" id="pStall" min="0" style="width:85px"></label>
+        </div>
+        <div class="formrow">
+          <label><input type="checkbox" id="pUpnp"> 启用 UPnP</label>
+          <label><input type="checkbox" id="pNat"> 启用 NAT-PMP</label>
+          <label><input type="checkbox" id="pLsd"> 启用 LSD</label>
+          <button id="btnSavePol" class="primary">保存并 5 秒热生效</button>
+        </div>
+        <pre id="polStatus"></pre>
+      </div>
+
+      <div class="tabpane" id="tElephant">
+        <div class="grid" id="elGrid"></div>
+        <div class="formrow">
+          <label><input type="checkbox" id="elEn"> 启用 Elephant 闲置空间贡献</label>
+          <label>预算 GiB <input type="number" id="elGb" min="0" style="width:80px"></label>
+          <label>安全余量 MiB <input type="number" id="elMin" min="0" style="width:90px" value="1500"></label>
+          <button id="btnSaveEl" class="primary">保存配额</button>
+        </div>
+      </div>
+
+      <div class="tabpane" id="tArchive">
+        <div class="formrow">
+          <button id="btnLoadBooks" class="primary">加载私有馆藏</button>
+          <button id="btnScrub2">全量位腐烂巡检（签名）</button>
+        </div>
+        <div id="booksList"></div>
+      </div>
+
+      <div class="tabpane" id="tChain">
+        <div class="formrow">
+          <button id="btnSignAttest" class="primary">签发本机目录见证</button>
+          <span id="attestSummary"></span>
+        </div>
+        <pre id="chainDetail"></pre>
+      </div>
+    </div>
+  </section>
+</div>
+
+<footer class="statusbar">
+  <span id="sbLeft">正在连接...</span>
+  <span id="sbMid"></span>
+  <span id="sbRight"></span>
+</footer>
+
+<script>
+const $=id=>document.getElementById(id)
+const labels=['零做种','濒危','勉强','健康'], colors=['#e16f55','#efa53d','#dec965','#52b797']
+let filter={level:'all',kind:'all',source:''}, rows=[], polLoaded=false, elLoaded=false
+const fmtBytes=n=>{let v=Number(n||0);for(const u of ['B','KiB','MiB','GiB','TiB']){if(v<1024||u==='TiB')return u==='B'?Math.round(v)+' B':v.toFixed(2)+' '+u;v/=1024}}
+const fmtRate=k=>k>0?(k>=1024?(k/1024).toFixed(2)+' MiB/s':k+' KiB/s'):'不限'
+const toast=t=>{$('toast').textContent=t;setTimeout(()=>{if($('toast').textContent===t)$('toast').textContent=''},4000)}
+
+async function getJson(u){const r=await fetch(u);if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
+async function postJson(u,d,auth=false){
+ const h={'Content-Type':'application/json'}
+ if(auth){const k=$('adminKey').value.trim();if(!k)throw Error('请先在右上角输入管理员密钥');h['Authorization']='Bearer '+k}
+ const r=await fetch(u,{method:'POST',headers:h,body:JSON.stringify(d)})
+ const x=await r.json();if(!r.ok)throw Error(x.error||'HTTP '+r.status);return x
+}
+
+function kv(el,items){el.replaceChildren();for(const [k,v] of items){const d=document.createElement('div');d.className='kv';d.innerHTML='<small></small><strong></strong>';d.firstChild.textContent=k;d.lastChild.textContent=v;el.append(d)}}
+
+function renderSidebar(stats,catRows){
+ const s=stats||{}, sb=$('sidebar'); sb.replaceChildren()
+ const srcs=new Map(); let meta=0, content=0
+ for(const r of (catRows||[])){srcs.set(r[1],(srcs.get(r[1])||0)+1); if(r[6])meta++; else content++}
+ const addGroup=(title,key,items)=>{
+  const h=document.createElement('h4'); h.textContent=title; sb.append(h)
+  for(const [val,txt,cnt,dotColor] of items){
+   const el=document.createElement('div'); el.className='sitem'+(filter[key]===val?' active':'')
+   const left=document.createElement('span')
+   if(dotColor){const d=document.createElement('i');d.className='dot';d.style.background=dotColor;left.append(d)}
+   left.append(txt)
+   const right=document.createElement('small'); right.textContent=cnt!=null?cnt:''
+   el.append(left,right)
+   el.onclick=()=>{filter[key]=val;renderSidebar(stats,catRows);runSearch()}
+   sb.append(el)
+  }
+ }
+ addGroup('状态 (Status)','level',[['all','全部资源包',s.total],['0','零做种 (0)',s.dead,colors[0]],['1','濒危 (1–2)',s.critical,colors[1]],['2','勉强 (3–5)',s.endangered,colors[2]],['3','健康 (6+)',s.healthy,colors[3]]])
+ addGroup('类型 (Type)','kind',[['all','全部类型',s.total],['1','元数据',meta],['0','内容包',content]])
+ const topSrc=[['','全部来源',s.total],...[...srcs.entries()].sort((a,b)=>b[1]-a[1]).slice(0,18).map(([k,v])=>[k,k,v])]
+ addGroup('来源 (Sources)','source',topSrc)
+}
+
+async function runSearch(){
+ const body={q:$('q').value.trim(),source:filter.source,sort:$('sort').value,limit:150}
+ if(filter.level!=='all')body.level=Number(filter.level)
+ if(filter.kind!=='all')body.is_metadata=filter.kind==='1'
+ if($('maxGb').value)body.max_gb=Number($('maxGb').value)
+ try{
+  const res=await postJson('/api/swarmholler',body,false)
+  rows=res.results||[]
+  $('hitCount').textContent=`${rows.length} 条 · ${res.elapsed_ms} ms (${res.mode})`
+  const tb=$('tbody'); tb.replaceChildren()
+  for(const r of rows){
+   const tr=tb.insertRow(), lv=r.level, d=r.prev_seeders==null?'—':(r.seeders-r.prev_seeders>0?'+'+(r.seeders-r.prev_seeders):r.seeders-r.prev_seeders)
+   const cells=[r.name,r.source,labels[lv]||'',r.seeders,d,Number(r.size_gb).toFixed(2),r.is_metadata?'元数据':'内容']
+   cells.forEach((v,i)=>{const td=tr.insertCell();td.textContent=v;if(i===2){const dot=document.createElement('i');dot.className='dot';dot.style.background=colors[lv];td.prepend(dot)}})
+  }
+ }catch(e){toast(e.message)}
+}
+
+let cachedCat=null
+async function refreshAll(){
+ try{
+  const [ident,plat,mesh,contrib,pol,att,el,pres,exSum,exCat]=await Promise.all([
+   getJson('/api/identity').catch(()=>null),
+   getJson('/api/platform').catch(()=>null),
+   getJson('/api/mesh').catch(()=>null),
+   getJson('/api/contribution').catch(()=>null),
+   getJson('/api/bt-policy').catch(()=>null),
+   getJson('/api/attestations').catch(()=>null),
+   getJson('/api/elephant').catch(()=>null),
+   getJson('/api/preservation').catch(()=>null),
+   getJson('/api/explorer/summary').catch(()=>null),
+   getJson('/api/explorer/catalogs?limit=12').catch(()=>null),
+  ])
+  if(!cachedCat){cachedCat=await getJson('/api/catalog').catch(()=>null); if(cachedCat)renderSidebar(cachedCat.stats,cachedCat.rows)}
+  kv($('generalGrid'),[
+   ['知藏版本',ident?.payload?.version||'—'],
+   ['运行平台',(plat?.system||'')+' / '+(plat?.machine||'')+' (Python '+(plat?.python||'')+')'],
+   ['SaveAnna 高度',mesh?.height!=null?'#'+mesh.height:'未同步'],
+   ['历史做种 / DHT',(mesh?.history_seeding||0)+'/'+(mesh?.history_tracked||0)+' · DHT '+(mesh?.dht||0)],
+   ['最近位腐烂巡检',pres?.checked_at?'健康 '+pres.ok+' / 异常 '+pres.damaged:'尚未巡检'],
+  ])
+  $('generalMeta').textContent=JSON.stringify({mesh_sha256:mesh?.sha256,mesh_btih:mesh?.btih,features:plat?.features},null,2)
+
+  if(contrib&&contrib.budget){
+   const pct=contrib.size?Math.min(100,contrib.done*100/contrib.size):0
+   kv($('taskGrid'),[['预算',(contrib.budget/1e9).toFixed(2)+' GB'],['已认领',(contrib.size/1e9).toFixed(2)+' GB'],['已下载',(contrib.done/1e9).toFixed(2)+' GB ('+pct.toFixed(1)+'%)'],['会话上传',fmtBytes(contrib.uploaded)],['连接 / 停滞',contrib.peers+' peers · 停滞 '+contrib.stalled]])
+   $('taskBar').style.width=pct+'%'
+   $('taskDetail').textContent=JSON.stringify(contrib.jobs||[],null,2)
+  }else{$('taskDetail').textContent='未启用 Save Anna 官网元数据贡献任务'}
+
+  if(pol&&!polLoaded){
+   polLoaded=true
+   $('pUp').value=pol.upload_limit_kib;$('pDown').value=pol.download_limit_kib;$('pConn').value=pol.connections_limit
+   $('pAd').value=pol.active_downloads;$('pAs').value=pol.active_seeds;$('pStall').value=pol.stall_retry_seconds
+   $('pUpnp').checked=!!pol.enable_upnp;$('pNat').checked=!!pol.enable_natpmp;$('pLsd').checked=!!pol.enable_lsd
+  }
+  $('polStatus').textContent=JSON.stringify(pol||{},null,2)
+
+  if(el){
+   kv($('elGrid'),[['启用状态',el.enabled?'已启用':'默认关闭'],['已用 / 有效配额',fmtBytes(el.used_bytes)+' / '+fmtBytes(el.effective_budget_bytes)],['分片数',el.shard_count||0],['可用磁盘 / 安全余量',fmtBytes(el.free_bytes)+' / '+fmtBytes(el.min_free_bytes)]])
+   if(!elLoaded){elLoaded=true; $('elEn').checked=!!el.enabled; $('elGb').value=Math.round((el.budget_bytes||0)/1073741824); $('elMin').value=Math.round((el.min_free_bytes||1572864000)/1048576)}
+  }
+
+  const attLabel={cross_verified:'多节点互证',single_witness:'单点见证',unverified:'未互证'}[att?.status]||'未互证'
+  $('attestSummary').textContent=`互证状态：${attLabel}（单对象最高独立见证 ${att?.witness_count||0} · 自报 ${att?.self_report_count||0}）`
+  $('chainDetail').textContent=JSON.stringify({explorer_summary:exSum,recent_catalogs:exCat?.catalogs||[],attestations:att},null,2)
+
+  $('sbLeft').textContent=`SaveAnna #${mesh?.height??'—'} · DHT ${mesh?.dht??0} · 历史做种 ${mesh?.history_seeding??0}/${mesh?.history_tracked??0}`
+  $('sbMid').textContent=`${plat?.system||''}/${plat?.machine||''} · 互证 ${attLabel} · 可用空间 ${fmtBytes(el?.free_bytes)}`
+  $('sbRight').textContent=`限速 ↑${fmtRate(pol?.upload_limit_kib)} ↓${fmtRate(pol?.download_limit_kib)} · 停滞重试 ${pol?.stall_retry_seconds??600}s`
+ }catch(e){toast(e.message)}
+}
+
+for(const t of document.querySelectorAll('.tab')){
+ t.onclick=()=>{
+  document.querySelectorAll('.tab,.tabpane').forEach(x=>x.classList.remove('active'))
+  t.classList.add('active'); $(t.dataset.tab).classList.add('active')
+ }
+}
+$('btnRefresh').onclick=()=>{cachedCat=null;refreshAll();runSearch()}
+$('btnSearch').onclick=runSearch
+$('q').onkeydown=e=>{if(e.key==='Enter')runSearch()}
+$('maxGb').onchange=$('sort').onchange=runSearch
+$('btnTheme').onclick=()=>{document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'':'dark'}
+$('btnSavePol').onclick=async()=>{try{await postJson('/api/bt-policy',{upload_limit_kib:+$('pUp').value||0,download_limit_kib:+$('pDown').value||0,connections_limit:+$('pConn').value||0,active_downloads:+$('pAd').value||0,active_seeds:+$('pAs').value||0,stall_retry_seconds:+$('pStall').value||0,enable_upnp:$('pUpnp').checked,enable_natpmp:$('pNat').checked,enable_lsd:$('pLsd').checked},true);toast('BT 策略已保存并热生效');refreshAll()}catch(e){toast(e.message)}}
+$('btnSaveEl').onclick=async()=>{try{await postJson('/api/elephant',{enabled:$('elEn').checked,budget_bytes:Math.round((+$('elGb').value||0)*1073741824),min_free_bytes:Math.round((+$('elMin').value||1500)*1048576)},true);toast('Elephant 配额已保存');refreshAll()}catch(e){toast(e.message)}}
+const doScrub=async()=>{try{const r=await postJson('/api/scrub',{repair:true},true);toast(`巡检完成：健康 ${r.ok} / 修复 ${r.repaired} / 异常 ${r.damaged}`);refreshAll()}catch(e){toast(e.message)}}
+$('btnScrub').onclick=$('btnScrub2').onclick=doScrub
+$('btnSignAttest').onclick=async()=>{try{await postJson('/api/attest-local',{},true);toast('已签发本机见证');refreshAll()}catch(e){toast(e.message)}}
+$('btnLoadBooks').onclick=async()=>{
+ try{
+  const st=await postJson('/api/state',{},true), box=$('booksList'); box.replaceChildren()
+  for(const b of st.books){
+   const row=document.createElement('div'); row.className='formrow'
+   row.textContent=`${b.title} · ${fmtBytes(b.size)} · ${b.status} · ${b.id.slice(0,16)}… `
+   const btn=document.createElement('button'); btn.textContent='导出 BagIt (RFC 8493)'
+   btn.onclick=()=>{const f=document.createElement('form');f.method='POST';f.action='/api/bagit';for(const [k,v] of [['id',b.id],['key',$('adminKey').value.trim()]]){const inp=document.createElement('input');inp.type='hidden';inp.name=k;inp.value=v;f.append(inp)}document.body.append(f);f.submit();f.remove()}
+   row.append(btn); box.append(row)
+  }
+ }catch(e){toast(e.message)}
+}
+$('btnCsv').onclick=()=>{
+ const quote=v=>'"'+(typeof v==='string'&&/^\s*[=+@-]/.test(v)?"'":"")+String(v??'').replaceAll('"','""')+'"'
+ const csv='\ufeff资源包,来源,类型,状态,做种数,容量GB\r\n'+rows.map(r=>[r.name,r.source,r.is_metadata?'元数据':'内容',labels[r.level],r.seeders,r.size_gb].map(quote).join(',')).join('\r\n')
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='zhicang-desktop.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+refreshAll(); runSearch(); setInterval(refreshAll, 10000)
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+[Unit]
+Description=Zhicang Save Anna metadata contribution
+After=network-online.target
+[Service]
+DynamicUser=yes
+StateDirectory=zhicang-saveanna
+Environment=PYTHONPATH=/opt/zhicang-bt
+Environment=ZC_PLAN=/etc/zhicang-saveanna.plan
+Environment=ZC_BUDGET_BYTES=10000000000
+Environment=ZC_BT_POLICY_FILE=/run/zhicang-policy/bt-policy.json
+BindReadOnlyPaths=-/var/lib/private/zhicang/policy:/run/zhicang-policy
+ExecStart=/usr/bin/python3 -B /opt/zhicang/saveanna.py
+Restart=on-failure
+RestartSec=30
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+[Install]
+WantedBy=multi-user.target

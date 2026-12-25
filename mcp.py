@@ -1,0 +1,128 @@
+"""Read-only JSON-RPC MCP stdio adapter for a local agent."""
+
+import sys, json, urllib.request
+
+
+def respond(req):
+    method = req["method"]
+    p = req.get("params", {})
+    if method == "initialize":
+        v = p.get("protocolVersion")
+        return dict(
+            protocolVersion=(
+                v
+                if v in ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
+                else "2025-06-18"
+            ),
+            capabilities={"tools": {}},
+            serverInfo=dict(name="zhicang", version="1.1.0"),
+        )
+    if method == "ping":
+        return {}
+    tools = {
+        "ask": "知藏馆员，查询中文健康统计、容量、来源与趋势",
+        "stats": "最新 Save Anna 观测",
+        "history": "历史分类统计",
+        "identity":"ZSA 签名身份",
+        "components":"Ziokt 组件与网关状态",
+        "platform":"当前运行平台（Linux / Windows / macOS / BSD）及已启用能力矩阵",
+        "contribution":"本机 Save Anna 空间、任务和实际做种状态",
+        "bt-policy":"当前 BT 限速、队列与可选 NAT 穿透策略",
+        "attestations":"跨节点互证观测汇总（按对象独立计票，排除自证）",
+        "swarmholler":"Swarmholler 本地离线 FTS5 搜索引擎（无参数查状态，带 q/source/level/min_gb/max_gb/sort 执行检索）",
+        "elephant":"Elephant 闲置硬盘分布式存储配额、分片数与余量状态",
+        "preservation":"档案长期保存与位腐烂巡检（bit-rot scrub）聚合健康状态",
+        "explorer":"SaveAnna 内置区块浏览器链概览与目录存证时间线",
+        "metrics":"Prometheus / OpenMetrics 只读公共运行指标",
+        "network": "Ziokt 网关与 ETP 服务发现状态",
+        "search": "按资源包名称或来源搜索",
+    }
+    if method == "tools/list":
+        def schema_for(name):
+            if name in ("ask", "search"):
+                return dict(type="object", properties={"q": dict(type="string")}, required=["q"], additionalProperties=False)
+            if name == "swarmholler":
+                return dict(
+                    type="object",
+                    properties={
+                        "q": dict(type="string"),
+                        "source": dict(type="string"),
+                        "level": dict(type="integer", minimum=0, maximum=3),
+                        "is_metadata": dict(type="boolean"),
+                        "min_gb": dict(type="number", minimum=0),
+                        "max_gb": dict(type="number", minimum=0),
+                        "sort": dict(type="string", enum=["relevance", "seeders_asc", "seeders_desc", "size_asc", "size_desc"]),
+                        "limit": dict(type="integer", minimum=1, maximum=200),
+                        "offset": dict(type="integer", minimum=0),
+                    },
+                    required=[],
+                    additionalProperties=False,
+                )
+            if name == "explorer":
+                return dict(
+                    type="object",
+                    properties={
+                        "view": dict(type="string", enum=["summary", "chains", "catalogs", "blocks", "activity"]),
+                        "chain": dict(type="string"),
+                    },
+                    required=[],
+                    additionalProperties=False,
+                )
+            return dict(type="object", properties={}, required=[], additionalProperties=False)
+        return {
+            "tools": [
+                dict(
+                    name=k,
+                    description=v,
+                    inputSchema=schema_for(k),
+                )
+                for k, v in tools.items()
+            ]
+        }
+    if method != "tools/call":
+        raise NotImplementedError
+    name = p["name"]
+    if name not in tools:
+        raise ValueError
+    args = p.get("arguments") or {}
+    base = "http://127.0.0.1:" + __import__("os").getenv("ZC_PORT", "8791")
+    if name in ("ask", "search"):
+        url = base + "/api/" + name
+        data = json.dumps({"q": args["q"]}).encode()
+    elif name == "swarmholler" and args:
+        url = base + "/api/swarmholler"
+        data = json.dumps(args).encode()
+    elif name == "explorer":
+        view = args.get("view", "summary")
+        if view not in ("summary", "chains", "catalogs", "blocks", "activity"):
+            raise ValueError("invalid explorer view")
+        chain = args.get("chain", "")
+        url = base + "/api/explorer/" + view + (("?chain=" + chain) if chain else "")
+        data = None
+    elif name == "metrics":
+        url = base + "/metrics"
+        data = None
+    else:
+        url = base + "/api/" + name
+        data = None
+    r = urllib.request.Request(url, data, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(r, timeout=12) as f:
+        return dict(content=[dict(type="text", text=f.read().decode())])
+
+
+if __name__ == "__main__":
+    for line in sys.stdin:
+        msg = {"jsonrpc": "2.0", "id": None}
+        try:
+            req = json.loads(line)
+            if "id" not in req:
+                continue
+            msg["id"] = req["id"]
+            msg["result"] = respond(req)
+        except NotImplementedError:
+            msg["error"] = dict(code=-32601, message="Unknown method")
+        except Exception:
+            msg["error"] = dict(
+                code=-32603, message="Invalid request or library unavailable"
+            )
+        print(json.dumps(msg, ensure_ascii=False), flush=True)

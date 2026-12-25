@@ -1,0 +1,9 @@
+[Unit]
+Description=Keep public portal synchronized
+[Timer]
+OnBootSec=2min
+OnCalendar=*-*-* *:*:00
+AccuracySec=3s
+Persistent=true
+[Install]
+WantedBy=timers.target

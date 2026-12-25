@@ -1,0 +1,19 @@
+    location = /zhicang { return 301 /zhicang/; }
+    location = /zhicang/install.sh { alias /srv/zhicang-dist/install.sh; default_type text/plain; add_header Cache-Control no-store; limit_except GET { deny all; } }
+    location = /zhicang/zhicang-0.6.0.zip { alias /srv/zhicang-dist/zhicang-0.6.0.zip; default_type application/zip; limit_except GET { deny all; } }
+    location = /zhicang/zhicang-1.0.0.zip { alias /srv/zhicang-dist/zhicang-1.0.0.zip; default_type application/zip; limit_except GET { deny all; } }
+    location = /zhicang/zhicang-1.0.1.zip { alias /srv/zhicang-dist/zhicang-1.0.1.zip; default_type application/zip; limit_except GET { deny all; } }
+    location = /zhicang/zhicang-1.1.0.zip { alias /srv/zhicang-dist/zhicang-1.1.0.zip; default_type application/zip; limit_except GET { deny all; } }
+    location = /zhicang/install.ps1 { alias /srv/zhicang-dist/install.ps1; default_type text/plain; add_header Cache-Control no-store; limit_except GET { deny all; } }
+    location = /zhicang/ {
+        root /var/www; try_files /zhicang/index.html =404;
+        default_type text/html;
+        charset utf-8;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy no-referrer always;
+        add_header Content-Security-Policy "sandbox allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" always;
+        add_header Cache-Control "no-cache";
+        limit_except GET { deny all; }
+    }
+    location ^~ /zhicang/ { return 404; }
