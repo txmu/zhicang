@@ -4,7 +4,7 @@ After=network-online.target
 [Service]
 DynamicUser=yes
 StateDirectory=zhicang-saveanna
-Environment=PYTHONPATH=/opt/zhicang-bt
+Environment=PYTHONPATH=/opt/zhicang-pq:/opt/zhicang-bt ZC_ALLOW_CLEARNET=1
 Environment=ZC_PLAN=/etc/zhicang-saveanna.plan
 Environment=ZC_BUDGET_BYTES=10000000000
 Environment=ZC_BT_POLICY_FILE=/run/zhicang-policy/bt-policy.json

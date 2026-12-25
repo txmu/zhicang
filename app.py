@@ -1,5 +1,6 @@
 import contribution, bt_policy, attest, swarmholler, elephant, explorer, preservation, platform_compat
-import datetime as dt, json, sys, os, shutil, urllib.request, math
+import privacy, governance, chain_node, ziokt_instance, migrator
+import datetime as dt, json, sys, os, shutil, time, urllib.request, math
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
@@ -203,6 +204,21 @@ class Server(BaseHTTPRequestHandler):
                 if not secrets.compare_digest(fields["key"][0], lib.key):
                     raise PermissionError
                 return self.download(fields["id"][0])
+            if action == "migrate-bundle" and mime == "application/x-www-form-urlencoded":
+                fields = urllib.parse.parse_qs(self.rfile.read(n).decode())
+                if not secrets.compare_digest(fields["key"][0], lib.key):
+                    raise PermissionError
+                raw_zip = migrator.export_instance_bundle(root, lib)
+                fname = f"zhicang-migration-{int(time.time())}.zcmigrate.zip"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+                self.send_header("Content-Length", str(len(raw_zip)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(raw_zip)
+                return
             if action == "bagit" and mime == "application/x-www-form-urlencoded":
                 fields = urllib.parse.parse_qs(self.rfile.read(n).decode())
                 if not secrets.compare_digest(fields["key"][0], lib.key):
@@ -324,6 +340,99 @@ class Server(BaseHTTPRequestHandler):
                         raise ValueError("本机缺少基准数据以核对挑战响应")
                     return self.reply(attest.verify_challenge_response(ch, resp, raw))
                 raise ValueError("unsupported challenge op")
+            if action == "privacy":
+                if not d:
+                    return self.reply(privacy.status(root))
+                return self.reply(privacy.save(d, data_dir=root))
+            if action == "governance":
+                op = d.get("op", "status")
+                if op == "status":
+                    return self.reply(governance.status(root))
+                if op == "propose":
+                    prop = governance.create_proposal(
+                        root,
+                        d["action"],
+                        target_key=d.get("target_key", ""),
+                        label=d.get("label", ""),
+                        stake=int(d.get("stake", 100)),
+                        new_quorum=int(d["new_quorum"]) if d.get("new_quorum") is not None else None,
+                    )
+                    if prop.get("status") == "enacted":
+                        try:
+                            chain_node.anchor_governance(root, prop["payload"])
+                        except Exception:
+                            pass
+                    return self.reply(prop)
+                if op == "submit":
+                    return self.reply(governance.submit_proposal(root, d["envelope"]))
+                if op == "vote":
+                    prop = governance.vote_proposal(
+                        root,
+                        d["proposal_id"],
+                        approve=bool(d.get("approve", True)),
+                        vote_envelope=d.get("vote_envelope"),
+                    )
+                    if prop.get("status") == "enacted":
+                        try:
+                            chain_node.anchor_governance(root, prop["payload"])
+                        except Exception:
+                            pass
+                    return self.reply(prop)
+                raise ValueError("unsupported governance op")
+            if action == "chain-anchor":
+                return self.reply(chain_node.anchor_catalog(root, load()))
+            if action == "chain-sync":
+                if "peer_url" in d:
+                    return self.reply(chain_node.sync_from_peer(root, d["peer_url"], chain=d.get("chain")))
+                return self.reply(chain_node.import_blocks(root, d["bundle"], chain=d.get("chain")))
+            if action == "cbb":
+                op = d.get("op", "post")
+                if op == "post":
+                    return self.reply(ziokt_instance.cbb_post(root, d["topic"], d["message"]))
+                if op == "import":
+                    return self.reply(ziokt_instance.cbb_import(root, d["envelope"]))
+                if op == "register_peer":
+                    return self.reply(ziokt_instance.register_tns_peer(root, d["name"], d["endpoint"], transport=d.get("transport", "tor_onion")))
+                raise ValueError("unsupported cbb op")
+            if action == "elephant-erasure":
+                op = d.get("op", "list")
+                if op == "list":
+                    return self.reply({"stripes": elephant.list_stripes(root)})
+                if op == "encode_book":
+                    bid = d["book_id"]
+                    row = lib.one("select title from books where id=?", bid)
+                    raw = lib.read(bid)
+                    return self.reply(elephant.store_erasure_object(root, raw, label=row["title"], k=d.get("k"), m=d.get("m")))
+                if op == "recover_book":
+                    _, info = elephant.recover_erasure_object(root, d["object_sha256"], repair=bool(d.get("repair", True)))
+                    return self.reply(info)
+                if op == "repair_all":
+                    return self.reply(elephant.audit_and_repair_stripes(root, repair=bool(d.get("repair", True))))
+                raise ValueError("unsupported erasure op")
+            if action == "migrate":
+                op = d.get("op", "")
+                encode_rs = bool(d.get("encode_rs", False))
+                if op == "folder":
+                    return self.reply(migrator.import_folder(lib, root, d["path"], license_str=d.get("license", "User-Authorized Archive"), recursive=bool(d.get("recursive", True)), max_files=int(d.get("max_files", 200)), encode_rs=encode_rs))
+                if op == "calibre":
+                    return self.reply(migrator.import_calibre(lib, root, d["path"], max_books=int(d.get("max_books", 200)), encode_rs=encode_rs))
+                if op == "zotero":
+                    return self.reply(migrator.import_zotero(lib, root, d["path"], max_items=int(d.get("max_items", 200)), encode_rs=encode_rs))
+                if op == "qbittorrent":
+                    return self.reply(migrator.scan_qbittorrent_torrents(d["path"], limit=int(d.get("limit", 200))))
+                if op == "bagit_import":
+                    return self.reply(migrator.import_bagit(lib, root, d["path"], encode_rs=encode_rs))
+                if op == "opds_fetch":
+                    return self.reply(migrator.fetch_opds_feed(root, d["url"]))
+                if op == "export_calibre":
+                    return self.reply(migrator.export_calibre_dir(lib, d["dest_dir"], book_ids=d.get("book_ids")))
+                if op == "export_bibtex":
+                    return self.reply({"bibtex": migrator.export_bibtex(lib, book_ids=d.get("book_ids"))})
+                if op == "export_bundle":
+                    return self.reply(migrator.export_instance_bundle(root, lib, dest_zip=d["dest_zip"]))
+                if op == "import_bundle":
+                    return self.reply(migrator.import_instance_bundle(root, lib, d["path"], restore_configs=bool(d.get("restore_configs", True)), encode_rs=encode_rs))
+                raise ValueError("unsupported migrate op")
             if action == "elephant":
                 if "check_bytes" in d:
                     allowed, reason, st = elephant.check_allocation(root, int(d["check_bytes"]))
@@ -378,6 +487,8 @@ class Server(BaseHTTPRequestHandler):
             )
         except (BrokenPipeError, ConnectionResetError):
             return
+        except privacy.PrivacyBlockedError as e:
+            self.reply({"error": str(e), "code": "PRIVACY_BLOCKED"}, 403)
         except PermissionError as e:
             if getattr(e, "errno", None) is not None:
                 self.reply({"error": "文件系统权限不足，请检查服务目录权限"}, 500)
@@ -408,9 +519,22 @@ class Server(BaseHTTPRequestHandler):
         if BASE and self.path.startswith(BASE+"/"):self.path=self.path[len(BASE):]
         if self.path in ("/api/health","/health"):self.path="/health"
         clean_p = self.path.split("?")[0]
-        if remote and clean_p not in ("/","/health","/opds","/api/identity","/api/stats","/api/history","/api/catalog","/api/mesh","/api/contribution","/api/attestations","/api/bt-policy","/api/swarmholler","/api/platform"):
+        if remote and clean_p not in ("/","/health","/opds","/api/identity","/api/stats","/api/history","/api/catalog","/api/mesh","/api/contribution","/api/attestations","/api/bt-policy","/api/swarmholler","/api/platform","/api/privacy","/api/governance"):
             return self.send_error(404)
         if self.path=="/api/platform":return self.reply(platform_compat.capabilities(Path(__file__).resolve().parent))
+        if self.path=="/api/privacy":
+            st = privacy.status(root)
+            return self.reply(privacy.public_summary(st) if remote else st)
+        if self.path=="/api/governance":return self.reply(governance.status(root))
+        if self.path=="/api/ziokt-instance":return self.reply(ziokt_instance.status(root, lib=lib))
+        if self.path=="/api/ecosystem":return self.reply(migrator.ecosystem_tools())
+        if self.path=="/api/cbb":return self.reply({"messages": ziokt_instance.cbb_list(root)})
+        if self.path=="/api/elephant/stripes":return self.reply({"stripes": elephant.list_stripes(root)})
+        if self.path=="/api/chain/status":return self.reply(chain_node.status(root))
+        if clean_p=="/api/chain/export":
+            from urllib.parse import urlsplit, parse_qs
+            qs = parse_qs(urlsplit(self.path).query)
+            return self.reply(chain_node.export_blocks(root, from_height=int(qs.get("from_height", ["0"])[0]), limit=int(qs.get("limit", ["50"])[0]), chain=qs.get("chain", [None])[0]))
         if self.path=="/api/mesh":return self.reply(mesh_status() or {})
         if self.path=="/api/bt-policy":return self.reply(current_bt_policy())
         if self.path=="/api/attestations":return self.reply(current_attestations())
@@ -587,6 +711,10 @@ def start():
             bt_policy.save({}, path=pfile)
     except OSError:
         pass
+    try:
+        ziokt_instance.bootstrap(root)
+    except Exception:
+        pass
     export_public(root/"public.html")
     if HOSTED or os.getenv("ZC_AUTO_SYNC")=="1":threading.Thread(target=refresh,daemon=True).start()
     LocalServer(("127.0.0.1", PORT), Server).serve_forever()
@@ -594,17 +722,15 @@ def start():
 if __name__ == "__main__":
     mode = sys.argv[1]
     if mode == "sync":
-        with urllib.request.urlopen(
-            urllib.request.Request(
-                url,
-                headers={
-                    "User-Agent": "Ziokt-Library/1.1",
-                    "Accept": "application/json",
-                },
-            ),
+        raw = privacy.fetch_url(
+            url,
+            data_dir=root,
+            headers={
+                "User-Agent": "Ziokt-Library/1.2",
+                "Accept": "application/json",
+            },
             timeout=30,
-        ) as f:
-            raw = f.read()
+        )
         update(raw)
         export_public(root / "public.html")
     elif mode == "serve":start()

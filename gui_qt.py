@@ -148,13 +148,52 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
         tlay.addWidget(self.table)
         vsplit.addWidget(top)
 
-        # Bottom qBittorrent-style tabbed inspector
+        # Bottom qBittorrent-style tabbed inspector (8 tabs in v1.2.0)
         self.tabs = QtWidgets.QTabWidget()
         self.txt_general = QtWidgets.QPlainTextEdit(readOnly=True)
-        self.tabs.addTab(self.txt_general, '常规 (General)')
+        self.tabs.addTab(self.txt_general, '常规 && Ziokt 实例')
 
         self.txt_tasks = QtWidgets.QPlainTextEdit(readOnly=True)
         self.tabs.addTab(self.txt_tasks, 'Save Anna 任务')
+
+        # Privacy & Anti-Tracing tab (Tor / I2P / SOCKS5)
+        priv_scroll = QtWidgets.QScrollArea()
+        priv_scroll.setWidgetResizable(True)
+        priv_scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        priv_w = QtWidgets.QWidget()
+        prl = QtWidgets.QGridLayout(priv_w)
+        self.lbl_priv = QtWidgets.QLabel('探测匿名路由中...')
+        self.cb_priv_mode = QtWidgets.QComboBox()
+        for code, lbl in [
+            ('auto_onion', '自动匿名优先 (Tor→I2P→SOCKS5, 默认断网防泄露)'),
+            ('tor_strict', '严格 Tor 模式 (无 Tor 拒绝外连)'),
+            ('i2p_strict', '严格 I2P 模式 (无 I2P 拒绝外连)'),
+            ('socks5', '自定义 SOCKS5 代理模式'),
+            ('clearnet_opt_in', '显式明网模式 (仅限公网中继/受控环境)'),
+        ]:
+            self.cb_priv_mode.addItem(lbl, code)
+        self.sp_tor_port = QtWidgets.QSpinBox(); self.sp_tor_port.setRange(1, 65535); self.sp_tor_port.setValue(9050)
+        self.sp_i2p_port = QtWidgets.QSpinBox(); self.sp_i2p_port.setRange(1, 65535); self.sp_i2p_port.setValue(7656)
+        self.sp_socks_port = QtWidgets.QSpinBox(); self.sp_socks_port.setRange(0, 65535); self.sp_socks_port.setValue(0)
+        self.chk_clear_fb = QtWidgets.QCheckBox('无匿名代理时允许回退明网（默认关闭以防溯源）')
+        self.chk_anon_bt = QtWidgets.QCheckBox('强制 BT 匿名模式 + 禁用 UDP DHT/UPnP/LSD')
+        self.chk_anon_bt.setChecked(True)
+        btn_priv = QtWidgets.QPushButton('保存匿名路由策略')
+        btn_priv.setProperty('primary', True)
+        btn_priv.clicked.connect(self.action_save_privacy)
+        prl.addWidget(QtWidgets.QLabel('当前路由:'), 0, 0)
+        prl.addWidget(self.lbl_priv, 0, 1, 1, 3)
+        prl.addWidget(QtWidgets.QLabel('匿名模式:'), 1, 0)
+        prl.addWidget(self.cb_priv_mode, 1, 1, 1, 3)
+        prl.addWidget(QtWidgets.QLabel('Tor SOCKS5 端口:'), 2, 0); prl.addWidget(self.sp_tor_port, 2, 1)
+        prl.addWidget(QtWidgets.QLabel('I2P SAM 端口:'), 2, 2); prl.addWidget(self.sp_i2p_port, 2, 3)
+        prl.addWidget(QtWidgets.QLabel('自定义 SOCKS5 端口:'), 3, 0); prl.addWidget(self.sp_socks_port, 3, 1)
+        prl.addWidget(self.chk_anon_bt, 3, 2, 1, 2)
+        prl.addWidget(self.chk_clear_fb, 4, 0, 1, 2)
+        prl.addWidget(btn_priv, 4, 2, 1, 2)
+        prl.setRowStretch(5, 1)
+        priv_scroll.setWidget(priv_w)
+        self.tabs.addTab(priv_scroll, '匿名反溯源 (Tor/I2P)')
 
         # Speed & NAT policy tab (2-column compact grid inside scroll area so nothing clips at any DPI)
         pol_scroll = QtWidgets.QScrollArea()
@@ -194,27 +233,51 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
         pol_scroll.setWidget(pol_w)
         self.tabs.addTab(pol_scroll, '限速与 NAT')
 
-        # Elephant storage tab
+        # Elephant RS(4+2) storage tab
         el_w = QtWidgets.QWidget()
-        el_lay = QtWidgets.QFormLayout(el_w)
+        el_lay = QtWidgets.QGridLayout(el_w)
         self.lbl_el = QtWidgets.QLabel('读取中...')
-        self.chk_el = QtWidgets.QCheckBox('启用 Elephant 闲置空间贡献')
+        self.chk_el = QtWidgets.QCheckBox('启用 Elephant 闲置空间与 RS(4+2) 纠删冷备（默认开启）')
         self.sp_el_gb = QtWidgets.QSpinBox(); self.sp_el_gb.setRange(0, 100_000)
         self.sp_el_min = QtWidgets.QSpinBox(); self.sp_el_min.setRange(0, 1_000_000); self.sp_el_min.setValue(1500)
         btn_el = QtWidgets.QPushButton('保存 Elephant 配额')
         btn_el.clicked.connect(self.action_save_elephant)
-        el_lay.addRow('当前状态:', self.lbl_el)
-        el_lay.addRow(self.chk_el)
-        el_lay.addRow('贡献预算 (GiB):', self.sp_el_gb)
-        el_lay.addRow('磁盘安全余量 (MiB):', self.sp_el_min)
-        el_lay.addRow(btn_el)
-        self.tabs.addTab(el_w, 'Elephant 闲置存储')
+        btn_el_rep = QtWidgets.QPushButton('全量 RS 纠删校验与自愈')
+        btn_el_rep.setProperty('primary', True)
+        btn_el_rep.clicked.connect(self.action_repair_erasure)
+        el_lay.addWidget(QtWidgets.QLabel('当前状态:'), 0, 0); el_lay.addWidget(self.lbl_el, 0, 1, 1, 3)
+        el_lay.addWidget(self.chk_el, 1, 0, 1, 4)
+        el_lay.addWidget(QtWidgets.QLabel('手动预算 GiB (0=自动):'), 2, 0); el_lay.addWidget(self.sp_el_gb, 2, 1)
+        el_lay.addWidget(QtWidgets.QLabel('磁盘安全余量 (MiB):'), 2, 2); el_lay.addWidget(self.sp_el_min, 2, 3)
+        el_lay.addWidget(btn_el, 3, 0, 1, 2); el_lay.addWidget(btn_el_rep, 3, 2, 1, 2)
+        el_lay.setRowStretch(4, 1)
+        self.tabs.addTab(el_w, 'Elephant 纠删冷备')
+
+        # Universal Mover & Migrator tab
+        mig_w = QtWidgets.QWidget()
+        ml = QtWidgets.QVBoxLayout(mig_w)
+        mbar1 = QtWidgets.QHBoxLayout()
+        for lbl, fn in [
+            ('导入本地文件夹', lambda: self.action_migrate_dir('folder', '选择电子书/档案文件夹')),
+            ('导入 Calibre 书库', lambda: self.action_migrate_dir('calibre', '选择含 metadata.db 的 Calibre 目录')),
+            ('导入 Zotero 文献库', lambda: self.action_migrate_dir('zotero', '选择含 zotero.sqlite 的 Zotero 目录')),
+            ('导入 BagIt ZIP', self.action_import_bagit),
+            ('导出跨平台迁移包', self.action_export_bundle),
+            ('导出 Calibre 目录', self.action_export_calibre),
+        ]:
+            b = QtWidgets.QPushButton(lbl); b.clicked.connect(fn); mbar1.addWidget(b)
+        mbar1.addStretch(1)
+        ml.addLayout(mbar1)
+        self.txt_migrate = QtWidgets.QPlainTextEdit(readOnly=True)
+        self.txt_migrate.setPlaceholderText('支持一键从文件夹 / Calibre / Zotero / BagIt / qBittorrent / OPDS 搬运入库，或导出标准 Calibre / BibTeX / 跨平台全量迁移包...')
+        ml.addWidget(self.txt_migrate)
+        self.tabs.addTab(mig_w, '搬运 && 迁移工具')
 
         # Private archive & BagIt tab
         arch_w = QtWidgets.QWidget()
         al = QtWidgets.QVBoxLayout(arch_w)
         abar = QtWidgets.QHBoxLayout()
-        for lbl, fn in [('加载私有馆藏', self.action_load_books), ('导出选中 BagIt (RFC 8493)', self.action_export_bagit), ('全量位腐烂巡检', self.action_scrub)]:
+        for lbl, fn in [('加载私有馆藏', self.action_load_books), ('RS(4+2) 纠删冷备选中项', self.action_encode_book_rs), ('导出选中 BagIt (RFC 8493)', self.action_export_bagit), ('全量位腐烂巡检', self.action_scrub)]:
             b = QtWidgets.QPushButton(lbl); b.clicked.connect(fn); abar.addWidget(b)
         abar.addStretch(1)
         al.addLayout(abar)
@@ -224,9 +287,17 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
         al.addWidget(self.books_table)
         self.tabs.addTab(arch_w, '私有馆藏 && BagIt')
 
-        # Explorer & Attestation tab
+        # Decentralized Governance & Chain Timeline tab
+        gov_w = QtWidgets.QWidget()
+        gl = QtWidgets.QVBoxLayout(gov_w)
+        gbar = QtWidgets.QHBoxLayout()
+        for lbl, fn in [('本地链锚定目录', self.action_anchor_catalog), ('提交社区发布者提案', self.action_propose_publisher)]:
+            b = QtWidgets.QPushButton(lbl); b.clicked.connect(fn); gbar.addWidget(b)
+        gbar.addStretch(1)
+        gl.addLayout(gbar)
         self.txt_chain = QtWidgets.QPlainTextEdit(readOnly=True)
-        self.tabs.addTab(self.txt_chain, '区块时间线 && 互证')
+        gl.addWidget(self.txt_chain)
+        self.tabs.addTab(gov_w, '去中心化治理 && 链时间线')
 
         vsplit.addWidget(self.tabs)
         vsplit.setSizes([470, 270])
@@ -282,17 +353,38 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
             self.sidebar.addTopLevelItems([g_st, g_kd, g_src])
             self.sidebar.expandAll()
 
-        # General tab
+        # General & Ziokt Instance tab
         mesh = snap.get('mesh') or {}
         ident = (snap.get('identity') or {}).get('payload', {})
         plat = snap.get('platform') or {}
         self.txt_general.setPlainText(json.dumps({
             'version': ident.get('version'),
             'publisher': ident.get('publisher_identity'),
+            'ziokt_instance': (snap.get('ziokt_instance') or {}).get('subsystems'),
             'platform': plat,
             'mesh': mesh,
             'preservation': snap.get('preservation'),
         }, indent=2, ensure_ascii=False))
+
+        # Privacy tab
+        priv = snap.get('privacy') or {}
+        if priv:
+            rt = priv.get('route') or {}
+            pr = priv.get('probe') or {}
+            self.lbl_priv.setText(
+                f"传输: {rt.get('transport')} ({rt.get('reason')}) · Tor:{pr.get('tor_socks_ready')} · I2P:{pr.get('i2p_sam_ready') or pr.get('i2p_http_ready')} · 拦截明网:{rt.get('blocked')}"
+            )
+            cfg = priv.get('config') or {}
+            if cfg and not getattr(self, '_priv_loaded', False):
+                self._priv_loaded = True
+                idx = self.cb_priv_mode.findData(cfg.get('mode', 'auto_onion'))
+                if idx >= 0:
+                    self.cb_priv_mode.setCurrentIndex(idx)
+                self.sp_tor_port.setValue(int(cfg.get('tor_socks_port', 9050)))
+                self.sp_i2p_port.setValue(int(cfg.get('i2p_sam_port', 7656)))
+                self.sp_socks_port.setValue(int(cfg.get('socks5_port', 0)))
+                self.chk_clear_fb.setChecked(bool(cfg.get('allow_clearnet_fallback')))
+                self.chk_anon_bt.setChecked(bool(cfg.get('force_anonymous_bt', True)))
 
         # Tasks tab
         self.txt_tasks.setPlainText(json.dumps(snap.get('contribution') or {'online': False}, indent=2, ensure_ascii=False))
@@ -315,7 +407,7 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
         el = snap.get('elephant') or {}
         if el:
             self.lbl_el.setText(
-                f"已启用: {el.get('enabled')} · 已用 {gc.format_bytes(el.get('used_bytes'))} / 有效配额 {gc.format_bytes(el.get('effective_budget_bytes'))} · 分片 {el.get('shard_count', 0)} · 磁盘余量 {gc.format_bytes(el.get('free_bytes'))}"
+                f"启用: {el.get('enabled')} · RS({el.get('rs_data_shards', 4)}+{el.get('rs_parity_shards', 2)}) 纠删对象 {el.get('stripe_count', 0)} · 分片 {el.get('shard_count', 0)} · 已用 {gc.format_bytes(el.get('used_bytes'))} / 有效配额 {gc.format_bytes(el.get('effective_budget_bytes'))} · 余量 {gc.format_bytes(el.get('free_bytes'))}"
             )
             if not getattr(self, '_el_loaded', False):
                 self._el_loaded = True
@@ -323,8 +415,10 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
                 self.sp_el_gb.setValue(int(round(int(el.get('budget_bytes', 0)) / 1073741824)))
                 self.sp_el_min.setValue(int(round(int(el.get('min_free_bytes', 1572864000)) / 1048576)))
 
-        # Chain & Attestations tab
+        # Governance & Chain Timeline tab
         self.txt_chain.setPlainText(json.dumps({
+            'governance': snap.get('governance'),
+            'chain_status': snap.get('chain_status'),
             'explorer_summary': snap.get('explorer_summary'),
             'recent_catalogs': (snap.get('explorer_catalogs') or {}).get('catalogs', [])[:10],
             'attestations': snap.get('attestations'),
@@ -405,6 +499,125 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
                 'enable_lsd': self.chk_lsd.isChecked(),
             })
             QtWidgets.QMessageBox.information(self, '已保存', 'BT 限速与 NAT 策略已保存，约 5 秒内热生效。')
+            self.refresh_all()
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, '失败', str(e))
+
+    def action_save_privacy(self):
+        if not self._ensure_key():
+            return
+        try:
+            self.client.save_privacy({
+                'mode': self.cb_priv_mode.currentData() or 'auto_onion',
+                'tor_socks_port': self.sp_tor_port.value(),
+                'i2p_sam_port': self.sp_i2p_port.value(),
+                'socks5_port': self.sp_socks_port.value(),
+                'allow_clearnet_fallback': self.chk_clear_fb.isChecked(),
+                'force_anonymous_bt': self.chk_anon_bt.isChecked(),
+            })
+            QtWidgets.QMessageBox.information(self, '已保存', '匿名路由与反溯源策略已更新。')
+            self.refresh_all()
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, '失败', str(e))
+
+    def action_repair_erasure(self):
+        if not self._ensure_key():
+            return
+        try:
+            r = self.client.elephant_erasure({'op': 'repair_all', 'repair': True})
+            QtWidgets.QMessageBox.information(self, 'RS 纠删巡检完成', json.dumps(r, ensure_ascii=False))
+            self.refresh_all()
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, '失败', str(e))
+
+    def action_encode_book_rs(self):
+        if not self._ensure_key():
+            return
+        row = self.books_table.currentRow()
+        if row < 0:
+            QtWidgets.QMessageBox.information(self, '提示', '请先在私有馆藏表中选中一件馆藏。')
+            return
+        bid = self.books_table.item(row, 3).text()
+        try:
+            r = self.client.elephant_erasure({'op': 'encode_book', 'book_id': bid})
+            QtWidgets.QMessageBox.information(self, '纠删冷备成功', f"RS({r['k']}+{r['m']}) 已生成 {r['stripe_count']} 个分片条带。")
+            self.refresh_all()
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, '失败', str(e))
+
+    def action_migrate_dir(self, op, title):
+        if not self._ensure_key():
+            return
+        folder = QtWidgets.QFileDialog.getExistingDirectory(self, title)
+        if not folder:
+            return
+        try:
+            res = self.client.migrate(op, path=folder, encode_rs=True)
+            self.txt_migrate.setPlainText(json.dumps(res, indent=2, ensure_ascii=False))
+            self.refresh_all()
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, '迁移失败', str(e))
+
+    def action_import_bagit(self):
+        if not self._ensure_key():
+            return
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, '选择 RFC 8493 BagIt ZIP', '', 'ZIP (*.zip)')
+        if not path:
+            return
+        try:
+            res = self.client.migrate('bagit_import', path=path, encode_rs=True)
+            self.txt_migrate.setPlainText(json.dumps(res, indent=2, ensure_ascii=False))
+            self.refresh_all()
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, '导入失败', str(e))
+
+    def action_export_bundle(self):
+        if not self._ensure_key():
+            return
+        dest, _ = QtWidgets.QFileDialog.getSaveFileName(self, '保存跨平台全量迁移包', 'zhicang-migration.zcmigrate.zip', 'ZIP (*.zip)')
+        if not dest:
+            return
+        try:
+            n = self.client.export_instance_bundle(dest)
+            self.txt_migrate.setPlainText(f'已导出跨平台全量迁移包：{dest}（{gc.format_bytes(n)}）')
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, '导出失败', str(e))
+
+    def action_export_calibre(self):
+        if not self._ensure_key():
+            return
+        dest = QtWidgets.QFileDialog.getExistingDirectory(self, '选择导出 Calibre 目录')
+        if not dest:
+            return
+        try:
+            res = self.client.migrate('export_calibre', dest_dir=dest)
+            self.txt_migrate.setPlainText(json.dumps(res, indent=2, ensure_ascii=False))
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, '导出失败', str(e))
+
+    def action_anchor_catalog(self):
+        if not self._ensure_key():
+            return
+        try:
+            res = self.client.anchor_catalog()
+            QtWidgets.QMessageBox.information(self, '目录已上链', f"SaveAnna 块高 #{res['height']} · TX {res['tx_hash'][:16]}…")
+            self.refresh_all()
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, '上链失败', str(e))
+
+    def action_propose_publisher(self):
+        if not self._ensure_key():
+            return
+        pk, ok = QtWidgets.QInputDialog.getText(self, '社区发布者公钥', '输入候选发布者 Ed25519 公钥（留空则推荐本实例）:')
+        if not ok:
+            return
+        target = pk.strip() or (self.last_snap.get('governance') or {}).get('local_instance_pubkey', '')
+        if not target:
+            QtWidgets.QMessageBox.warning(self, '失败', '未获取到有效公钥')
+            return
+        try:
+            res = self.client.governance_action({'op': 'propose', 'action': 'add_publisher', 'target_key': target, 'label': 'community-gui'})
+            QtWidgets.QMessageBox.information(self, '治理提案已提交', f"提案 {res['proposal_id']} 状态：{res['status']}")
             self.refresh_all()
         except Exception as e:
             QtWidgets.QMessageBox.warning(self, '失败', str(e))

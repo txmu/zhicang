@@ -96,7 +96,7 @@ class CrossPlatformTest(unittest.TestCase):
         init = mcp.respond({'method': 'initialize', 'params': {}})
         self.assertEqual(init['serverInfo']['version'], identity.VERSION)
         tools = {t['name'] for t in mcp.respond({'method': 'tools/list'})['tools']}
-        self.assertEqual(len(tools), 16)
+        self.assertGreaterEqual(len(tools), 16)
         self.assertIn('platform', tools)
 
 

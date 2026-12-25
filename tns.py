@@ -86,7 +86,7 @@ def discover():
     name = "zhicang.etp"
     descriptor = dict(
         service="zhicang",
-        version="1.1.0",
+        version="1.2.0",
         endpoint="http://127.0.0.1:"+os.getenv("ZIOKT_HOSTED_PORT",os.getenv("ZC_PORT","8791")),
         issued=int(time.time()),
     )

@@ -94,6 +94,7 @@ class ElephantShardsAndChallengeTest(unittest.TestCase):
             d = Path(td)
             payload = b'zhicang-v1.0-distributed-knowledge-shard-content' * 20
             # Disabled by default -> put must fail
+            elephant.save_config(d, {'enabled': False})
             with self.assertRaises(ValueError):
                 elephant.put_shard(d, payload)
 

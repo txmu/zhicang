@@ -28,6 +28,7 @@ class V09Test(unittest.TestCase):
     def test_elephant_check_allocation(self):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
+            elephant.save_config(d, {'enabled': False})
             ok, reason, _ = elephant.check_allocation(d, 1024)
             self.assertFalse(ok)
             self.assertEqual(reason, 'elephant_disabled')

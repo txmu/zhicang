@@ -2,7 +2,7 @@
 For a shared production catalog use its own admin-granted PublisherPolicy."""
 import argparse,sys,os,json,hashlib,time
 from pathlib import Path
-VERSION='1.1.0'
+VERSION='1.2.0'
 def install(release,home,pin,repo,mode):
     from ziokt.pq_zsa import PublisherPolicy
     from ziokt.pq_policy import Credential
@@ -47,7 +47,7 @@ def install(release,home,pin,repo,mode):
         print('Hosted',host.get_app(domain)['upstream'],flush=True)
         def get(path):
             return host.proxy_request(domain,'GET',path,'',{},b'','127.0.0.1','localhost')
-        for path,status in [('/',200),('/api/identity',200),('/api/stats',200),('/opds',200),('/manage',404),('/desktop',404),('/api/network',404),('/api/preservation',404),('/api/elephant',404),('/metrics',404),('/explorer',404)]:
+        for path,status in [('/',200),('/api/identity',200),('/api/stats',200),('/api/privacy',200),('/api/governance',200),('/opds',200),('/manage',404),('/desktop',404),('/api/network',404),('/api/preservation',404),('/api/elephant',404),('/api/ziokt-instance',404),('/api/ecosystem',404),('/api/cbb',404),('/metrics',404),('/explorer',404)]:
             code,_,body=get(path)
             if code!=status:raise RuntimeError((path,code))
             if path=='/api/identity':

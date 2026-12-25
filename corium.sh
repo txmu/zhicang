@@ -2,6 +2,11 @@
 umask 077
 export CORIUM_GATEWAY_PORT="${ZC_GATEWAY_PORT:-21734}"
 export CORIUM_ROOT="$ZC_DATA/corium" CORIUM_NETWORK_ID_OVERRIDE="${ZC_CHAIN:-SaveAnna}" PYTHON_CMD="$(command -v python3)"
+# Respect anti-tracing privacy proxy when ZC_TOR_PROXY or ZC_PRIVACY_MODE=tor_strict is set
+if [[ -n "${ZC_TOR_PROXY:-}" ]]; then
+  export ALL_PROXY="$ZC_TOR_PROXY"
+  export CORIUM_BIND_HOST="${CORIUM_BIND_HOST:-127.0.0.1}"
+fi
 op="$1"; shift
 source "$(dirname "$0")/native/Corium/corix_v108.sh" || exit 1
 case "$op" in

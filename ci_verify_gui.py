@@ -70,13 +70,18 @@ def _start_embedded_server(data_dir: Path, port: int):
 
 def _seed_sample_data(client: gui_core.ZhicangClient, tmp_dir: Path):
     sample = tmp_dir / 'sample-archive.txt'
-    sample.write_text('Zhicang v1.1.0 CI cross-platform archive preservation sample.\n' * 16, encoding='utf-8')
+    sample.write_text('Zhicang v1.2.0 CI cross-platform archive preservation sample.\n' * 16, encoding='utf-8')
     up = client.upload_book(sample, 'SaveAnna CI Sample Archive', 'CC0-1.0', 'CI Verification')
     scrub = client.run_scrub(repair=True)
     bag = tmp_dir / 'sample-bagit.zip'
     bag_bytes = client.export_bagit(up['id'], bag)
     assert bag_bytes > 200, f'BagIt export too small: {bag_bytes}'
-    return {'book_id': up['id'], 'scrub_ok': scrub['ok'], 'bag_bytes': bag_bytes}
+    # Also test v1.2.0 RS(4+2) erasure cold redundancy + native cross-platform chain anchoring
+    rs = client.elephant_erasure({'op': 'encode_book', 'book_id': up['id']})
+    assert rs['k'] == 4 and rs['m'] == 2 and rs['stripe_count'] >= 1
+    anc = client.anchor_catalog()
+    assert anc['height'] >= 1
+    return {'book_id': up['id'], 'scrub_ok': scrub['ok'], 'bag_bytes': bag_bytes, 'rs_stripes': rs['stripe_count'], 'chain_height': anc['height']}
 
 
 def _qt_image_stats(path: Path, QtGui):
@@ -134,24 +139,24 @@ def verify_qt(client: gui_core.ZhicangClient, out_dir: Path, tag: str, tmp_dir: 
     exported = gui_core.export_csv(win.current_rows, csv_path)
     assert exported == meta_hits and csv_path.stat().st_size > 50
 
-    # Reset search & switch to Speed & NAT tab in Dark Fusion theme
+    # Reset search & switch to Privacy (Tor/I2P) tab in Dark Fusion theme
     win.q_edit.setText('')
     win.run_search()
     pump_until(lambda: win.table.rowCount() >= 50, desc='reset full catalog')
     win.toggle_theme()
-    win.tabs.setCurrentIndex(2)  # Speed & NAT
+    win.tabs.setCurrentIndex(2)  # Privacy & Anti-Tracing (Tor/I2P)
     for _ in range(5):
         app.processEvents()
         time.sleep(0.04)
     p2 = out_dir / f'qt-{tag}-dark-policy.png'
-    assert win.grab().save(str(p2)), 'Failed to save qt dark policy screenshot'
+    assert win.grab().save(str(p2)), 'Failed to save qt dark privacy screenshot'
     shots.append(_qt_image_stats(p2, QtGui))
 
-    # Exercise all 6 tabs and load Private Archive & BagIt table
+    # Exercise all 8 tabs and load Private Archive & BagIt table (index 6)
     for idx in range(win.tabs.count()):
         win.tabs.setCurrentIndex(idx)
         app.processEvents()
-    win.tabs.setCurrentIndex(4)  # Private Archive & BagIt
+    win.tabs.setCurrentIndex(6)  # Private Archive & BagIt
     win.action_load_books()
     pump_until(lambda: win.books_table.rowCount() >= 1, desc='books_table loaded')
     p3 = out_dir / f'qt-{tag}-dark-archive.png'
@@ -247,13 +252,14 @@ def verify_tk(client: gui_core.ZhicangClient, out_dir: Path, tag: str, tmp_dir: 
     pump_until(lambda: len(app.table.get_children()) >= 50, desc='Tk table rows >= 50')
     pump_until(lambda: '限速' in app.sb3.cget('text'), desc='Tk status bar populated')
 
-    # Verify geometry & switch across all 6 notebook tabs
+    # Verify geometry & switch across all 8 notebook tabs
     w, h = app.winfo_width(), app.winfo_height()
     assert w >= 900 and h >= 600, f'Tk geometry too small: {w}x{h}'
-    for i in range(app.nb.index('end')):
+    tab_count = app.nb.index('end')
+    for i in range(tab_count):
         app.nb.select(i)
         app.update()
-    app.nb.select(4)  # Private archive & BagIt
+    app.nb.select(6)  # Private archive & BagIt
     app.action_load_books()
     app.update()
     books_n = len(app.books_tv.get_children())
@@ -278,7 +284,7 @@ def verify_tk(client: gui_core.ZhicangClient, out_dir: Path, tag: str, tmp_dir: 
         'table_rows': table_rows,
         'metadata_hits': meta_hits,
         'books_rows': books_n,
-        'tabs': 6,
+        'tabs': tab_count,
         'screenshot': shot,
     }
 
@@ -307,11 +313,11 @@ def verify_web(client: gui_core.ZhicangClient, out_dir: Path, tag: str):
         page.screenshot(path=str(p1))
         shots.append({'file': p1.name, 'bytes': p1.stat().st_size})
 
-        # Fill admin key, test dark mode, Policy tab, Private Archive tab, Swarmholler filter
+        # Fill admin key, test dark mode, Privacy (Tor/I2P) tab, Private Archive tab, Swarmholler filter
         page.fill('#adminKey', client.admin_key)
         page.click('#btnTheme')
-        page.click('.tab[data-tab="tPolicy"]')
-        page.wait_for_selector('#tPolicy.active')
+        page.click('.tab[data-tab="tPrivacy"]')
+        page.wait_for_selector('#tPrivacy.active')
         p2 = out_dir / f'web-{tag}-dark-policy.png'
         page.screenshot(path=str(p2))
         shots.append({'file': p2.name, 'bytes': p2.stat().st_size})

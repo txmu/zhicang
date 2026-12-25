@@ -80,18 +80,38 @@ def sidebar_counts(stats, rows=None):
 def status_bar_summary(snap):
     """Build concise qBittorrent-style status bar segments from a full snapshot."""
     mesh = snap.get('mesh') or {}
+    ch = snap.get('chain_status') or {}
     pol = snap.get('bt_policy') or {}
     att = snap.get('attestations') or {}
     el = snap.get('elephant') or {}
     plat = snap.get('platform') or {}
+    priv = snap.get('privacy') or {}
+    route = priv.get('route') or priv
+
+    height = mesh.get('height') if mesh.get('height') is not None else ch.get('tip_height')
+    chain_name = mesh.get('chain') or ch.get('chain') or 'SaveAnna'
     chain_txt = (
-        f"{mesh.get('chain', 'SaveAnna')} #{mesh.get('height', 0)}"
+        f"{chain_name} #{height}"
         f" · DHT {mesh.get('dht', 0)}"
         f" · 历史做种 {mesh.get('history_seeding', 0)}/{mesh.get('history_tracked', 0)}"
-        if mesh.get('height') is not None else 'SaveAnna 未同步'
+        if height is not None else 'SaveAnna 未同步'
     )
+
+    transport = route.get('transport', 'blocked')
+    if route.get('blocked'):
+        shield = '⛔ 反溯源拦截(无代理)'
+    elif transport == 'tor_socks5':
+        shield = '🛡 Tor 匿名'
+    elif transport == 'i2p':
+        shield = '🛡 I2P 匿名'
+    elif transport == 'socks5':
+        shield = '🛡 SOCKS5 匿名'
+    else:
+        shield = '⚠ 明网(显式开启)'
+
     att_label = {'cross_verified': '多节点互证', 'single_witness': '单点见证', 'unverified': '未互证'}.get(att.get('status'), '未互证')
-    mid_txt = f"{plat.get('system', platform_compat.SYSTEM)}/{plat.get('machine', '')} · 互证: {att_label} ({att.get('witness_count', 0)}) · 可用空间 {format_bytes(el.get('free_bytes', 0))}"
+    rs_txt = f"RS({el.get('rs_data_shards', 4)}+{el.get('rs_parity_shards', 2)}) 分片 {el.get('shard_count', 0)}"
+    mid_txt = f"{shield} · {plat.get('system', platform_compat.SYSTEM)}/{plat.get('machine', '')} · {att_label} · {rs_txt} · 余量 {format_bytes(el.get('free_bytes', 0))}"
     rate_txt = f"限速 ↑{format_speed_kib(pol.get('upload_limit_kib'))} ↓{format_speed_kib(pol.get('download_limit_kib'))} · 停滞重试 {pol.get('stall_retry_seconds', 600)}s"
     return chain_txt, mid_txt, rate_txt
 
@@ -161,12 +181,18 @@ class ZhicangClient:
         endpoints = {
             'identity': '/api/identity',
             'platform': '/api/platform',
+            'privacy': '/api/privacy',
+            'governance': '/api/governance',
+            'ziokt_instance': '/api/ziokt-instance',
+            'chain_status': '/api/chain/status',
+            'ecosystem': '/api/ecosystem',
             'stats': '/api/stats',
             'mesh': '/api/mesh',
             'contribution': '/api/contribution',
             'bt_policy': '/api/bt-policy',
             'attestations': '/api/attestations',
             'elephant': '/api/elephant',
+            'elephant_stripes': '/api/elephant/stripes',
             'preservation': '/api/preservation',
             'swarmholler': '/api/swarmholler',
             'explorer_summary': '/api/explorer/summary',
@@ -207,6 +233,37 @@ class ZhicangClient:
 
     def save_elephant(self, cfg):
         return self._post('/api/elephant', cfg, auth=True)
+
+    def save_privacy(self, cfg):
+        return self._post('/api/privacy', cfg, auth=True)
+
+    def governance_action(self, body):
+        return self._post('/api/governance', body, auth=True)
+
+    def anchor_catalog(self):
+        return self._post('/api/chain-anchor', {}, auth=True)
+
+    def elephant_erasure(self, body):
+        return self._post('/api/elephant-erasure', body, auth=True, timeout=120)
+
+    def migrate(self, op, **kwargs):
+        body = {'op': op}
+        body.update(kwargs)
+        return self._post('/api/migrate', body, auth=True, timeout=180)
+
+    def export_instance_bundle(self, dest_path):
+        if not self.admin_key:
+            raise PermissionError('请先输入管理员密钥')
+        form = urllib.parse.urlencode({'key': self.admin_key}).encode('utf-8')
+        req = urllib.request.Request(
+            self.base_url + '/api/migrate-bundle',
+            form,
+            {'Content-Type': 'application/x-www-form-urlencoded'},
+        )
+        with self._opener.open(req, timeout=120) as r:
+            raw = r.read()
+        Path(dest_path).write_bytes(raw)
+        return len(raw)
 
     def run_scrub(self, repair=True):
         return self._post('/api/scrub', {'repair': bool(repair)}, auth=True, timeout=120)

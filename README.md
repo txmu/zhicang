@@ -182,3 +182,20 @@ Linux x86-64，Python 3.11+（本机 3.13），SQLite FTS5，cryptography 50.0.1
 - TNS 使用两个独立密钥、固定对端的本机 ETP 进程，UDP 28791 和 28792。每轮注册 zhicang.etp，并在第二个节点解析并检查目标和服务描述，再关闭进程。未对外公布或接入公共节点。
 - POST /api/ask、/api/search 接收 JSON 对象 {"q":"问题或关键词"}。后者只检索公开目录。POST /api/findbook 查询私有馆藏，需要管理员 Bearer 密钥。/api/agent 仅接受节点密钥。
 - 复验用 python3 -m unittest test test_v02 test_v03 test_v04 。已部署实例可在项目目录用 sudo python3 acceptance.py 校验 HTTP、MCP、网关和 TNS，脚本会临时注册节点，复制内置 CC0 手册并撤销该节点。
+
+## v1.2.0 重大架构升级（四端完全对称 · 默认反溯源 · 真正去中心化 · RS 纠删冷备 · 通用搬运迁移）
+
+1. **默认反溯源与匿名路由（`privacy.py` + `bt_policy.py` + `mesh.py` + `saveanna.py` + `corium.sh`）**
+   - 默认模式 `auto_onion` 且 `allow_clearnet_fallback=False`（fail-closed 防泄露）：自动探测本机 Tor SOCKS5（`9050/9150` / Arti）、I2P SAM 3.1（`7656`）与 I2P HTTP（`4444`），复用 Ziokt 原生 `ziokt.tor_control` 与 `ziokt.i2p`。
+   - 匿名状态下强制 libtorrent 开启 `anonymous_mode=True`、远端 DNS（RFC 1928 SOCKS5 `ATYP=0x03`）、禁用 UDP DHT / UPnP / NAT-PMP / LSD 并仅绑定 `127.0.0.1`；无匿名代理时默认拒绝裸连明网（公网专职中继可通过 `ZC_ALLOW_CLEARNET=1` 显式放行）。
+2. **多验证者 / 多发布者去中心化联邦治理（`governance.py` + `SaveAnna-federation.json`）**
+   - 打破单创始验证者半中心化模式：支持社区节点以 Ed25519 密钥签发/联合投票 `add_publisher`、`add_validator`、`revoke_publisher`、`rotate_key`、`set_quorum` 提案，社区发布者达 2 名以上后自动提升 M-of-N 法定人数至 `>= 2`，生效记录可锚定上链。
+3. **四端能力 100% 对称 & 独立安装即完整 Ziokt 实例（`chain_node.py` + `ziokt_instance.py`）**
+   - 新增纯 Python 跨平台 SaveAnna 链与区块同步引擎 `chain_node.py`（兼容 Corium 与 `ziokt.explorer.ChainExplorer` 同构 SQLite 表结构），Windows / macOS / BSD / Linux 均原生内置创世引导、目录/治理上链、区块浏览器与经由匿名代理的区块同步。
+   - `ziokt_instance.py` 在每次独立启动时自动拉起 12 项 Ziokt 完整子系统（PQ 身份、Content Fabric + SafeFS、UFS + ANO、DCPM、SaveAnna 链 + 区块浏览器、联邦治理、跨平台 CBB 签名公告板、跨平台 TNS 节点发现、隐私匿名层、Elephant 纠删池、App Center ZSA）。
+4. **Elephant 默认开启 + 细粒度 GF(2⁸) Reed-Solomon 纠删冷备（`erasure.py` + `elephant.py`）**
+   - 默认启用并智能计算自动配额（严守 1.5 GiB 系统磁盘安全余量底线），采用纯 Python Cauchy `RS(4, 2)`（1 MiB 条带 → 256 KiB 细粒度分片，任意丢失或损坏 2/6 分片仍可逐字节无损重建并一键自愈）。
+5. **面向大众的通用搬运与迁移工具 + 成熟开源生态融合（`migrator.py`）**
+   - 一键导入：本地文件夹（自动解析 EPUB Dublin Core OPF / HTML 标题）、Calibre（`metadata.db`）、Zotero（`zotero.sqlite` + `storage/`）、qBittorrent / BitComet（纯 Python bencode `.torrent` 解析）、RFC 8493 BagIt ZIP 校验回导、匿名 OPDS 1.2 拉取。
+   - 一键导出与跨系统迁移：Calibre 标准目录 + `metadata.opf`、BibTeX `.bib`、以及不含私钥的跨平台全量迁移包 `.zcmigrate.zip`（Windows ↔ macOS ↔ Linux ↔ BSD 无缝搬家）。
+   - 三端 GUI（Qt6 / Tk / `/desktop`）同步升级至 8 标签工作台，状态栏实时显示隐私护盾、SaveAnna 链高与 RS(4+2) 分片池状态；只读 MCP 工具扩展至 20 项。

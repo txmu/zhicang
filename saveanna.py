@@ -4,6 +4,7 @@ from pathlib import Path
 import libtorrent as lt
 import bt_policy
 import platform_compat
+import privacy
 root=Path(os.environ['STATE_DIRECTORY'])
 plan=Path(os.environ['ZC_PLAN'])
 budget=int(os.environ['ZC_BUDGET_BYTES'])
@@ -19,7 +20,22 @@ for link in plan.read_text().splitlines():
 if not targets:raise ValueError('empty plan')
 policy_file=bt_policy.policy_path(root)
 active_policy=bt_policy.load(policy_file)
-session=lt.session(bt_policy.session_settings(active_policy,listen_interfaces='0.0.0.0:48851'))
+base_cfg=bt_policy.session_settings(active_policy,listen_interfaces='0.0.0.0:48851')
+priv_cfg,route=privacy.apply_bt_privacy(base_cfg,data_dir=root,listen_port=48851)
+stopping=False
+def stop(*args):
+    global stopping
+    stopping=True
+signal.signal(signal.SIGTERM,stop)
+while route['blocked'] and not stopping:
+    report=dict(updated=int(time.time()),budget=budget,reserved=0,jobs=[],dht=0,reannounced=0,privacy_blocked=True,privacy_route=route,policy=bt_policy.public_summary(active_policy))
+    tmp=root/'report.tmp';tmp.write_text(json.dumps(report));tmp.replace(root/'report.json')
+    time.sleep(5)
+    active_policy=bt_policy.load(policy_file)
+    priv_cfg,route=privacy.apply_bt_privacy(bt_policy.session_settings(active_policy,listen_interfaces='0.0.0.0:48851'),data_dir=root,listen_port=48851)
+if stopping:
+    raise SystemExit(0)
+session=lt.session(priv_cfg)
 handles={}
 use_queue=active_policy['active_downloads']>0 or active_policy['active_seeds']>0
 for h,p in targets.items():
@@ -32,11 +48,7 @@ for h,p in targets.items():
     p.flags |= lt.torrent_flags.upload_mode
     p.storage_mode=lt.storage_mode_t.storage_mode_allocate
     handles[h]=session.add_torrent(p)
-admitted={};progress={};reannounced=0;stopping=False
-def stop(*args):
-    global stopping
-    stopping=True
-signal.signal(signal.SIGTERM,stop)
+admitted={};progress={};reannounced=0
 while not stopping:
     try:
         latest_policy=bt_policy.load(policy_file)

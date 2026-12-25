@@ -27,7 +27,7 @@ jobs:
           .venv/bin/python -m playwright install chromium
       - name: Run full unit tests
         run: |
-          .venv/bin/python -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_platform test_gui -v
+          .venv/bin/python -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 test_platform test_gui -v
       - name: Run live Qt6 + Tk + Web GUI verification under Xvfb
         run: |
           xvfb-run -a -s "-screen 0 1440x960x24" .venv/bin/python ci_verify_gui.py --backends qt,tk,web --out-dir gui-artifacts
@@ -52,7 +52,7 @@ jobs:
           python -m playwright install chromium
       - name: Run unit tests
         run: |
-          python -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_platform test_gui -v
+          python -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 test_platform test_gui -v
       - name: Run live Native Qt6 + Tk + Web GUI verification
         run: |
           python ci_verify_gui.py --backends qt,tk,web --out-dir gui-artifacts
@@ -77,7 +77,7 @@ jobs:
           python -m playwright install chromium
       - name: Run unit tests
         run: |
-          python -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_platform test_gui -v
+          python -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 test_platform test_gui -v
       - name: Run live Native Qt6 + Tk + Web GUI verification
         run: |
           python ci_verify_gui.py --backends qt,tk,web --out-dir gui-artifacts
@@ -118,11 +118,11 @@ jobs:
             trap 'kill $XVFB_PID 2>/dev/null || true' EXIT
             sleep 2
             if python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; mldsa.MLDSA65PrivateKey.generate()" 2>/dev/null; then
-              python3 -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 -v
+              python3 -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 -v
               DISPLAY=:99 python3 ci_verify_gui.py --backends tk --out-dir gui-artifacts
             else
               echo "FreeBSD system OpenSSL lacks ML-DSA-65; running unit tests + native Tk GUI E2E on Xvfb with local mock API"
-              python3 -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 -v
+              python3 -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 -v
               DISPLAY=:99 python3 - <<'PY'
             import http.server, json, threading, time
             from pathlib import Path
@@ -139,9 +139,12 @@ jobs:
                     if p == '/api/catalog': return self._send(seed)
                     if p == '/api/platform': return self._send(platform_compat.capabilities(Path('.')))
                     if p == '/api/bt-policy': return self._send({'upload_limit_kib':0,'download_limit_kib':0,'connections_limit':0,'active_downloads':0,'active_seeds':0,'stall_retry_seconds':600,'enable_upnp':False,'enable_natpmp':False,'enable_lsd':False})
-                    if p == '/api/elephant': return self._send({'enabled':False,'used_bytes':0,'effective_budget_bytes':0,'free_bytes':10*1024**3,'min_free_bytes':1572864000})
+                    if p == '/api/elephant': return self._send({'enabled':True,'rs_data_shards':4,'rs_parity_shards':2,'shard_count':6,'stripe_count':1,'used_bytes':0,'effective_budget_bytes':2*1024**3,'free_bytes':10*1024**3,'min_free_bytes':1572864000})
+                    if p == '/api/privacy': return self._send({'config':{'mode':'auto_onion','allow_clearnet_fallback':False},'route':{'transport':'blocked','blocked':True,'reason':'no_anonymous_proxy_fail_closed'},'probe':{'tor_socks_ready':False,'i2p_sam_ready':False,'i2p_http_ready':False}})
+                    if p == '/api/governance': return self._send({'governance_mode':'federated_multi_publisher','quorum_threshold':2,'active_publisher_count':2,'active_validator_count':2})
+                    if p == '/api/chain/status': return self._send({'available':True,'chain':'SaveAnna','tip_height':1})
                     if p == '/api/mesh': return self._send({'chain':'SaveAnna','height':24,'dht':100,'history_seeding':5,'history_tracked':5})
-                    return self._send({'payload':{'version':'1.1.0'}})
+                    return self._send({'payload':{'version':'1.2.0'}})
                 def do_POST(self):
                     ln = int(self.headers.get('Content-Length', 0))
                     body = json.loads(self.rfile.read(ln) or b'{}')

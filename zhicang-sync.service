@@ -6,6 +6,7 @@ Type=oneshot
 DynamicUser=yes
 User=zhicang-sync
 StateDirectory=zhicang
+Environment=ZC_ALLOW_CLEARNET=1
 ExecStart=/usr/bin/python3 /opt/zhicang/app.py sync
 TimeoutStartSec=infinity
 ProtectSystem=strict

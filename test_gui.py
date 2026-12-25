@@ -117,13 +117,16 @@ class GuiSuiteTests(unittest.TestCase):
     def test_desktop_html_is_offline_and_version_synced(self):
         here = Path(__file__).resolve().parent
         html = (here / 'desktop.html').read_text(encoding='utf-8')
-        self.assertEqual(identity.VERSION, '1.1.0')
+        self.assertEqual(identity.VERSION, '1.2.0')
         self.assertNotIn('cdn.jsdelivr', html)
         self.assertNotIn('unpkg.com', html)
         self.assertNotIn('cdnjs.cloudflare', html)
         self.assertIn('/api/swarmholler', html)
         self.assertIn('/api/bt-policy', html)
         self.assertIn('/api/elephant', html)
+        self.assertIn('/api/privacy', html)
+        self.assertIn('/api/governance', html)
+        self.assertIn('/api/migrate', html)
         self.assertIn('/api/bagit', html)
 
 

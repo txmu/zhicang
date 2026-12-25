@@ -141,8 +141,8 @@ def save(updates, path=None, data_dir=None):
     return merged
 
 
-def session_settings(policy, listen_interfaces=None):
-    """Map normalized policy into libtorrent session settings."""
+def session_settings(policy, listen_interfaces=None, data_dir=None, listen_port=0, privacy_cfg=None, probed=None):
+    """Map normalized policy + fail-closed Tor/I2P/SOCKS5 privacy settings into libtorrent settings."""
     cfg = {
         'enable_upnp': policy['enable_upnp'],
         'enable_natpmp': policy['enable_natpmp'],
@@ -160,12 +160,15 @@ def session_settings(policy, listen_interfaces=None):
         cfg['active_seeds'] = policy['active_seeds']
     if listen_interfaces is not None:
         cfg['listen_interfaces'] = listen_interfaces
+    if privacy_cfg is not None or data_dir is not None:
+        import privacy
+        cfg, _route = privacy.apply_bt_privacy(cfg, cfg=privacy_cfg, data_dir=data_dir, listen_port=listen_port, probed=probed)
     return cfg
 
 
-def apply_session(ses, policy):
-    """Apply updated policy to a live libtorrent session."""
-    ses.apply_settings(session_settings(policy))
+def apply_session(ses, policy, data_dir=None, listen_port=0):
+    """Apply updated policy + privacy controls to a live libtorrent session."""
+    ses.apply_settings(session_settings(policy, data_dir=data_dir, listen_port=listen_port))
 
 
 def public_summary(policy):

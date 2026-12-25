@@ -97,13 +97,25 @@ class ZhicangTkApp(tk.Tk):
         self.table.pack(fill='both', expand=True)
         vpane.add(top, weight=3)
 
-        # Bottom 6-tab inspector
+        # Bottom 8-tab inspector (v1.2.0 symmetric with Qt6)
         nb = ttk.Notebook(vpane)
         self.nb = nb
         self.txt_general = tk.Text(nb, height=10)
-        nb.add(self.txt_general, text='常规 (General)')
+        nb.add(self.txt_general, text='常规 & Ziokt')
         self.txt_tasks = tk.Text(nb, height=10)
         nb.add(self.txt_tasks, text='Save Anna 任务')
+
+        # Privacy & Anti-Tracing tab
+        prf = ttk.Frame(nb, padding=8)
+        self.priv_lbl = ttk.Label(prf, text='探测匿名路由中...')
+        self.priv_lbl.grid(row=0, column=0, columnspan=4, sticky='w', pady=3)
+        self.priv_mode = tk.StringVar(value='auto_onion')
+        self.priv_clear_fb = tk.BooleanVar(value=False)
+        ttk.Label(prf, text='匿名模式').grid(row=1, column=0, sticky='w', padx=4)
+        ttk.Combobox(prf, textvariable=self.priv_mode, values=['auto_onion', 'tor_strict', 'i2p_strict', 'socks5', 'clearnet_opt_in'], width=18, state='readonly').grid(row=1, column=1, sticky='w', padx=4)
+        ttk.Checkbutton(prf, text='无代理时允许回退明网（默认关）', variable=self.priv_clear_fb).grid(row=1, column=2, sticky='w', padx=4)
+        ttk.Button(prf, text='保存匿名策略', command=self.action_save_privacy).grid(row=1, column=3, padx=6)
+        nb.add(prf, text='匿名反溯源')
 
         # Speed & NAT tab
         pf = ttk.Frame(nb, padding=8)
@@ -133,7 +145,19 @@ class ZhicangTkApp(tk.Tk):
         ttk.Label(ef, text='预算 GiB').grid(row=1, column=1)
         ttk.Entry(ef, textvariable=self.el_gb, width=8).grid(row=1, column=2)
         ttk.Button(ef, text='保存配额', command=self.action_save_elephant).grid(row=1, column=3, padx=6)
-        nb.add(ef, text='Elephant 闲置存储')
+        ttk.Button(ef, text='RS 纠删巡检自愈', command=self.action_repair_erasure).grid(row=1, column=4, padx=6)
+        nb.add(ef, text='Elephant 纠删冷备')
+
+        # Universal Mover & Migrator tab
+        mf = ttk.Frame(nb, padding=6)
+        mb = ttk.Frame(mf); mb.pack(fill='x')
+        ttk.Button(mb, text='导入文件夹', command=lambda: self.action_migrate_dir('folder')).pack(side='left', padx=3)
+        ttk.Button(mb, text='导入 Calibre', command=lambda: self.action_migrate_dir('calibre')).pack(side='left', padx=3)
+        ttk.Button(mb, text='导入 Zotero', command=lambda: self.action_migrate_dir('zotero')).pack(side='left', padx=3)
+        ttk.Button(mb, text='导出全量迁移包', command=self.action_export_bundle).pack(side='left', padx=3)
+        self.txt_migrate = tk.Text(mf, height=7)
+        self.txt_migrate.pack(fill='both', expand=True)
+        nb.add(mf, text='搬运与迁移')
 
         # Private archive & BagIt tab
         af = ttk.Frame(nb, padding=6)
@@ -147,7 +171,7 @@ class ZhicangTkApp(tk.Tk):
         nb.add(af, text='私有馆藏 & BagIt')
 
         self.txt_chain = tk.Text(nb, height=10)
-        nb.add(self.txt_chain, text='区块时间线 & 互证')
+        nb.add(self.txt_chain, text='治理 & 链时间线')
 
         vpane.add(nb, weight=2)
 
@@ -209,12 +233,22 @@ class ZhicangTkApp(tk.Tk):
                 self._node_map[nid] = ('source', name)
 
         for widget, obj in [
-            (self.txt_general, {'platform': snap.get('platform'), 'mesh': snap.get('mesh'), 'preservation': snap.get('preservation')}),
+            (self.txt_general, {'ziokt_instance': (snap.get('ziokt_instance') or {}).get('subsystems'), 'platform': snap.get('platform'), 'mesh': snap.get('mesh'), 'preservation': snap.get('preservation')}),
             (self.txt_tasks, snap.get('contribution') or {'online': False}),
-            (self.txt_chain, {'explorer_summary': snap.get('explorer_summary'), 'catalogs': (snap.get('explorer_catalogs') or {}).get('catalogs', [])[:10], 'attestations': snap.get('attestations')}),
+            (self.txt_chain, {'governance': snap.get('governance'), 'chain_status': snap.get('chain_status'), 'explorer_summary': snap.get('explorer_summary'), 'catalogs': (snap.get('explorer_catalogs') or {}).get('catalogs', [])[:10], 'attestations': snap.get('attestations')}),
         ]:
             widget.delete('1.0', 'end')
             widget.insert('1.0', json.dumps(obj, indent=2, ensure_ascii=False))
+
+        priv = snap.get('privacy') or {}
+        if priv:
+            rt = priv.get('route') or {}
+            pr = priv.get('probe') or {}
+            self.priv_lbl.config(text=f"传输: {rt.get('transport')} ({rt.get('reason')}) · Tor:{pr.get('tor_socks_ready')} · I2P:{pr.get('i2p_sam_ready') or pr.get('i2p_http_ready')} · 拦截明网:{rt.get('blocked')}")
+            if not getattr(self, '_priv_loaded', False) and priv.get('config'):
+                self._priv_loaded = True
+                self.priv_mode.set(priv['config'].get('mode', 'auto_onion'))
+                self.priv_clear_fb.set(bool(priv['config'].get('allow_clearnet_fallback')))
 
         pol = snap.get('bt_policy') or {}
         if pol and not self._pol_loaded:
@@ -291,6 +325,46 @@ class ZhicangTkApp(tk.Tk):
             self.refresh_all()
         except Exception as e:
             messagebox.showerror('失败', str(e))
+
+    def action_save_privacy(self):
+        if not self._ensure_key(): return
+        try:
+            self.client.save_privacy({'mode': self.priv_mode.get(), 'allow_clearnet_fallback': self.priv_clear_fb.get()})
+            messagebox.showinfo('已保存', '匿名路由与反溯源策略已更新')
+            self.refresh_all()
+        except Exception as e:
+            messagebox.showerror('失败', str(e))
+
+    def action_repair_erasure(self):
+        if not self._ensure_key(): return
+        try:
+            r = self.client.elephant_erasure({'op': 'repair_all', 'repair': True})
+            messagebox.showinfo('RS 纠删巡检完成', json.dumps(r, ensure_ascii=False))
+            self.refresh_all()
+        except Exception as e:
+            messagebox.showerror('失败', str(e))
+
+    def action_migrate_dir(self, op):
+        if not self._ensure_key(): return
+        folder = filedialog.askdirectory(title=f'选择 {op} 源目录')
+        if not folder: return
+        try:
+            res = self.client.migrate(op, path=folder, encode_rs=True)
+            self.txt_migrate.delete('1.0', 'end')
+            self.txt_migrate.insert('1.0', json.dumps(res, indent=2, ensure_ascii=False))
+            self.refresh_all()
+        except Exception as e:
+            messagebox.showerror('失败', str(e))
+
+    def action_export_bundle(self):
+        if not self._ensure_key(): return
+        dest = filedialog.asksaveasfilename(defaultextension='.zip', initialfile='zhicang-migration.zcmigrate.zip')
+        if dest:
+            try:
+                n = self.client.export_instance_bundle(dest)
+                messagebox.showinfo('导出成功', f'跨平台迁移包已保存 ({gc.format_bytes(n)})')
+            except Exception as e:
+                messagebox.showerror('失败', str(e))
 
     def action_save_elephant(self):
         if not self._ensure_key(): return

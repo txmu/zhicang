@@ -15,7 +15,7 @@ def respond(req):
                 else "2025-06-18"
             ),
             capabilities={"tools": {}},
-            serverInfo=dict(name="zhicang", version="1.1.0"),
+            serverInfo=dict(name="zhicang", version="1.2.0"),
         )
     if method == "ping":
         return {}
@@ -25,7 +25,11 @@ def respond(req):
         "history": "历史分类统计",
         "identity":"ZSA 签名身份",
         "components":"Ziokt 组件与网关状态",
-        "platform":"当前运行平台（Linux / Windows / macOS / BSD）及已启用能力矩阵",
+        "platform":"当前运行平台（Linux / Windows / macOS / BSD）及全端对称能力矩阵",
+        "privacy":"默认反溯源与匿名路由状态（Tor / I2P SAM / SOCKS5 防泄露保护）",
+        "governance":"SaveAnna 多验证者/多发布者联邦去中心化治理与 M-of-N 提案状态",
+        "ziokt-instance":"完整 Ziokt 独立实例运行状态（PQ身份/Fabric/SafeFS/UFS/ANO/DCPM/链/CBB/TNS/隐私/Elephant）",
+        "ecosystem":"已集成的成熟开源工具与开放标准矩阵（Calibre/Zotero/BagIt/OPDS/Tor/I2P/RS纠删码等）",
         "contribution":"本机 Save Anna 空间、任务和实际做种状态",
         "bt-policy":"当前 BT 限速、队列与可选 NAT 穿透策略",
         "attestations":"跨节点互证观测汇总（按对象独立计票，排除自证）",

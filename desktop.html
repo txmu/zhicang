@@ -48,7 +48,7 @@ pre{margin:6px 0 0;background:var(--bar);border:1px solid var(--border);border-r
 </style>
 <body>
 <div class="toolbar">
-  <b>◩ 知藏 1.1</b>
+  <b>◩ 知藏 1.2</b>
   <button id="btnRefresh" class="primary">刷新</button>
   <button id="btnScrub">位腐烂巡检</button>
   <button id="btnCsv">导出 CSV</button>
@@ -80,17 +80,31 @@ pre{margin:6px 0 0;background:var(--bar);border:1px solid var(--border);border-r
     </div>
     <div class="inspector">
       <div class="tabbar" id="tabbar">
-        <div class="tab active" data-tab="tGeneral">常规 (General)</div>
+        <div class="tab active" data-tab="tGeneral">常规 & Ziokt</div>
         <div class="tab" data-tab="tTasks">Save Anna 任务</div>
+        <div class="tab" data-tab="tPrivacy">匿名反溯源 (Tor/I2P)</div>
         <div class="tab" data-tab="tPolicy">限速与 NAT</div>
-        <div class="tab" data-tab="tElephant">Elephant 闲置存储</div>
+        <div class="tab" data-tab="tElephant">Elephant 纠删冷备</div>
+        <div class="tab" data-tab="tMigrate">搬运 & 迁移工具</div>
         <div class="tab" data-tab="tArchive">私有馆藏 & BagIt</div>
-        <div class="tab" data-tab="tChain">区块时间线 & 互证</div>
+        <div class="tab" data-tab="tChain">治理 & 链时间线</div>
       </div>
 
       <div class="tabpane active" id="tGeneral"><div class="grid" id="generalGrid"></div><pre id="generalMeta"></pre></div>
 
       <div class="tabpane" id="tTasks"><div class="grid" id="taskGrid"></div><div class="pbar"><span id="taskBar" style="width:0%"></span></div><pre id="taskDetail"></pre></div>
+
+      <div class="tabpane" id="tPrivacy">
+        <div class="grid" id="privGrid"></div>
+        <div class="formrow">
+          <label>匿名模式 <select id="privMode"><option value="auto_onion">自动匿名优先 (默认断网防泄露)</option><option value="tor_strict">严格 Tor</option><option value="i2p_strict">严格 I2P</option><option value="socks5">自定义 SOCKS5</option><option value="clearnet_opt_in">显式明网</option></select></label>
+          <label>Tor 端口 <input type="number" id="privTorPort" value="9050" style="width:78px"></label>
+          <label>I2P SAM <input type="number" id="privI2pPort" value="7656" style="width:78px"></label>
+          <label>SOCKS5 <input type="number" id="privSocksPort" value="0" style="width:78px"></label>
+          <label><input type="checkbox" id="privClearFb"> 无代理允许明网</label>
+          <button id="btnSavePriv" class="primary">保存匿名策略</button>
+        </div>
+      </div>
 
       <div class="tabpane" id="tPolicy">
         <div class="formrow">
@@ -113,11 +127,23 @@ pre{margin:6px 0 0;background:var(--bar);border:1px solid var(--border);border-r
       <div class="tabpane" id="tElephant">
         <div class="grid" id="elGrid"></div>
         <div class="formrow">
-          <label><input type="checkbox" id="elEn"> 启用 Elephant 闲置空间贡献</label>
-          <label>预算 GiB <input type="number" id="elGb" min="0" style="width:80px"></label>
+          <label><input type="checkbox" id="elEn"> 启用 Elephant 与 RS(4+2) 纠删冷备（默认开启）</label>
+          <label>手动预算 GiB(0自动) <input type="number" id="elGb" min="0" style="width:80px"></label>
           <label>安全余量 MiB <input type="number" id="elMin" min="0" style="width:90px" value="1500"></label>
           <button id="btnSaveEl" class="primary">保存配额</button>
+          <button id="btnRepairRs">全量 RS 纠删校验自愈</button>
         </div>
+      </div>
+
+      <div class="tabpane" id="tMigrate">
+        <div class="formrow">
+          <select id="migOp"><option value="folder">导入本地文件夹</option><option value="calibre">导入 Calibre 书库</option><option value="zotero">导入 Zotero 文献库</option><option value="qbittorrent">扫描 qBittorrent 种子</option><option value="bagit_import">导入 BagIt ZIP</option><option value="opds_fetch">匿名拉取 OPDS 1.2</option><option value="export_calibre">导出 Calibre 目录</option><option value="import_bundle">导入跨平台迁移包</option></select>
+          <input id="migPath" placeholder="本地路径或 OPDS URL..." style="flex:1;min-width:220px">
+          <button id="btnRunMig" class="primary">执行搬运/迁移</button>
+          <button id="btnDlBundle">下载跨平台全量迁移包</button>
+          <button id="btnBibtex">导出 BibTeX</button>
+        </div>
+        <pre id="migResult"></pre>
       </div>
 
       <div class="tabpane" id="tArchive">
@@ -130,7 +156,9 @@ pre{margin:6px 0 0;background:var(--bar);border:1px solid var(--border);border-r
 
       <div class="tabpane" id="tChain">
         <div class="formrow">
-          <button id="btnSignAttest" class="primary">签发本机目录见证</button>
+          <button id="btnAnchorCat" class="primary">本地链锚定目录</button>
+          <button id="btnSignAttest">签发本机目录见证</button>
+          <button id="btnProposeSelf">提交社区发布者治理提案</button>
           <span id="attestSummary"></span>
         </div>
         <pre id="chainDetail"></pre>
@@ -148,7 +176,7 @@ pre{margin:6px 0 0;background:var(--bar);border:1px solid var(--border);border-r
 <script>
 const $=id=>document.getElementById(id)
 const labels=['零做种','濒危','勉强','健康'], colors=['#e16f55','#efa53d','#dec965','#52b797']
-let filter={level:'all',kind:'all',source:''}, rows=[], polLoaded=false, elLoaded=false
+let filter={level:'all',kind:'all',source:''}, rows=[], polLoaded=false, elLoaded=false, privLoaded=false, lastGov=null
 const fmtBytes=n=>{let v=Number(n||0);for(const u of ['B','KiB','MiB','GiB','TiB']){if(v<1024||u==='TiB')return u==='B'?Math.round(v)+' B':v.toFixed(2)+' '+u;v/=1024}}
 const fmtRate=k=>k>0?(k>=1024?(k/1024).toFixed(2)+' MiB/s':k+' KiB/s'):'不限'
 const toast=t=>{$('toast').textContent=t;setTimeout(()=>{if($('toast').textContent===t)$('toast').textContent=''},4000)}
@@ -207,9 +235,13 @@ async function runSearch(){
 let cachedCat=null
 async function refreshAll(){
  try{
-  const [ident,plat,mesh,contrib,pol,att,el,pres]=await Promise.all([
+  const [ident,plat,priv,gov,zinst,chSt,mesh,contrib,pol,att,el,pres]=await Promise.all([
    getJson('/api/identity').catch(()=>null),
    getJson('/api/platform').catch(()=>null),
+   getJson('/api/privacy').catch(()=>null),
+   getJson('/api/governance').catch(()=>null),
+   getJson('/api/ziokt-instance').catch(()=>null),
+   getJson('/api/chain/status').catch(()=>null),
    getJson('/api/mesh').catch(()=>null),
    getJson('/api/contribution').catch(()=>null),
    getJson('/api/bt-policy').catch(()=>null),
@@ -217,19 +249,29 @@ async function refreshAll(){
    getJson('/api/elephant').catch(()=>null),
    getJson('/api/preservation').catch(()=>null),
   ])
-  const [exSum,exCat]=mesh?.height!=null?await Promise.all([
+  lastGov=gov
+  const [exSum,exCat]=chSt?.available?await Promise.all([
    getJson('/api/explorer/summary').catch(()=>null),
    getJson('/api/explorer/catalogs?limit=12').catch(()=>null),
   ]):[null,null]
   if(!cachedCat){cachedCat=await getJson('/api/catalog').catch(()=>null); if(cachedCat)renderSidebar(cachedCat.stats,cachedCat.rows)}
+  const height=mesh?.height??chSt?.tip_height
+  const rt=priv?.route||priv||{}
+  const shield=rt.blocked?'⛔ 反溯源拦截':rt.transport==='tor_socks5'?'🛡 Tor 匿名':rt.transport==='i2p'?'🛡 I2P 匿名':rt.transport==='socks5'?'🛡 SOCKS5':'⚠ 明网'
   kv($('generalGrid'),[
-   ['知藏版本',ident?.payload?.version||'—'],
+   ['知藏 / Ziokt 实例',(ident?.payload?.version||'—')+' · 完整独立实例'],
    ['运行平台',(plat?.system||'')+' / '+(plat?.machine||'')+' (Python '+(plat?.python||'')+')'],
-   ['SaveAnna 高度',mesh?.height!=null?'#'+mesh.height:'未同步'],
-   ['历史做种 / DHT',(mesh?.history_seeding||0)+'/'+(mesh?.history_tracked||0)+' · DHT '+(mesh?.dht||0)],
-   ['最近位腐烂巡检',pres?.checked_at?'健康 '+pres.ok+' / 异常 '+pres.damaged:'尚未巡检'],
+   ['隐私反溯源',shield+' ('+(rt.reason||'—')+')'],
+   ['SaveAnna 链高度',height!=null?'#'+height:'未同步'],
+   ['治理与位腐烂',(gov?.governance_mode==='federated_multi_publisher'?'多发布者联邦':'待社区联邦')+' · '+(pres?.checked_at?'健康 '+pres.ok:'未巡检')],
   ])
-  $('generalMeta').textContent=JSON.stringify({mesh_sha256:mesh?.sha256,mesh_btih:mesh?.btih,features:plat?.features},null,2)
+  $('generalMeta').textContent=JSON.stringify({ziokt_subsystems:zinst?.subsystems,features:plat?.features},null,2)
+
+  if(priv){
+   const pr=priv.probe||{}, cf=priv.config||{}
+   kv($('privGrid'),[['当前路由',shield],['拦截明网',rt.blocked?'已拦截(防IP泄露)':'放行'],['Tor SOCKS5',pr.tor_socks_ready?'在线':'未检测到'],['I2P SAM / HTTP',(pr.i2p_sam_ready||pr.i2p_http_ready)?'在线':'未检测到']])
+   if(!privLoaded&&cf.mode){privLoaded=true;$('privMode').value=cf.mode;$('privTorPort').value=cf.tor_socks_port||9050;$('privI2pPort').value=cf.i2p_sam_port||7656;$('privSocksPort').value=cf.socks5_port||0;$('privClearFb').checked=!!cf.allow_clearnet_fallback}
+  }
 
   if(contrib&&contrib.budget){
    const pct=contrib.size?Math.min(100,contrib.done*100/contrib.size):0
@@ -247,16 +289,16 @@ async function refreshAll(){
   $('polStatus').textContent=JSON.stringify(pol||{},null,2)
 
   if(el){
-   kv($('elGrid'),[['启用状态',el.enabled?'已启用':'默认关闭'],['已用 / 有效配额',fmtBytes(el.used_bytes)+' / '+fmtBytes(el.effective_budget_bytes)],['分片数',el.shard_count||0],['可用磁盘 / 安全余量',fmtBytes(el.free_bytes)+' / '+fmtBytes(el.min_free_bytes)]])
+   kv($('elGrid'),[['启用状态',el.enabled?'已启用(默认开启)':'已关闭'],['RS 纠删方案','RS('+(el.rs_data_shards||4)+'+'+(el.rs_parity_shards||2)+') · 条带对象 '+(el.stripe_count||0)],['分片 / 有效配额',(el.shard_count||0)+' 片 · '+fmtBytes(el.used_bytes)+' / '+fmtBytes(el.effective_budget_bytes)],['磁盘余量 / 1.5GiB红线',fmtBytes(el.free_bytes)+' / '+fmtBytes(el.min_free_bytes)]])
    if(!elLoaded){elLoaded=true; $('elEn').checked=!!el.enabled; $('elGb').value=Math.round((el.budget_bytes||0)/1073741824); $('elMin').value=Math.round((el.min_free_bytes||1572864000)/1048576)}
   }
 
   const attLabel={cross_verified:'多节点互证',single_witness:'单点见证',unverified:'未互证'}[att?.status]||'未互证'
-  $('attestSummary').textContent=`互证状态：${attLabel}（单对象最高独立见证 ${att?.witness_count||0} · 自报 ${att?.self_report_count||0}）`
-  $('chainDetail').textContent=JSON.stringify({explorer_summary:exSum,recent_catalogs:exCat?.catalogs||[],attestations:att},null,2)
+  $('attestSummary').textContent=`治理：${gov?.active_publisher_count||1} 发布者 / 法定人数 ${gov?.quorum_threshold||1} · 互证：${attLabel}`
+  $('chainDetail').textContent=JSON.stringify({governance:gov,chain_status:chSt,explorer_summary:exSum,recent_catalogs:exCat?.catalogs||[],attestations:att},null,2)
 
-  $('sbLeft').textContent=`SaveAnna #${mesh?.height??'—'} · DHT ${mesh?.dht??0} · 历史做种 ${mesh?.history_seeding??0}/${mesh?.history_tracked??0}`
-  $('sbMid').textContent=`${plat?.system||''}/${plat?.machine||''} · 互证 ${attLabel} · 可用空间 ${fmtBytes(el?.free_bytes)}`
+  $('sbLeft').textContent=`SaveAnna #${height??'—'} · DHT ${mesh?.dht??0} · 历史做种 ${mesh?.history_seeding??0}/${mesh?.history_tracked??0}`
+  $('sbMid').textContent=`${shield} · ${plat?.system||''}/${plat?.machine||''} · RS(${el?.rs_data_shards||4}+${el?.rs_parity_shards||2}) · 余量 ${fmtBytes(el?.free_bytes)}`
   $('sbRight').textContent=`限速 ↑${fmtRate(pol?.upload_limit_kib)} ↓${fmtRate(pol?.download_limit_kib)} · 停滞重试 ${pol?.stall_retry_seconds??600}s`
  }catch(e){toast(e.message)}
 }
@@ -274,6 +316,13 @@ $('maxGb').onchange=$('sort').onchange=runSearch
 $('btnTheme').onclick=()=>{document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'':'dark'}
 $('btnSavePol').onclick=async()=>{try{await postJson('/api/bt-policy',{upload_limit_kib:+$('pUp').value||0,download_limit_kib:+$('pDown').value||0,connections_limit:+$('pConn').value||0,active_downloads:+$('pAd').value||0,active_seeds:+$('pAs').value||0,stall_retry_seconds:+$('pStall').value||0,enable_upnp:$('pUpnp').checked,enable_natpmp:$('pNat').checked,enable_lsd:$('pLsd').checked},true);toast('BT 策略已保存并热生效');refreshAll()}catch(e){toast(e.message)}}
 $('btnSaveEl').onclick=async()=>{try{await postJson('/api/elephant',{enabled:$('elEn').checked,budget_bytes:Math.round((+$('elGb').value||0)*1073741824),min_free_bytes:Math.round((+$('elMin').value||1500)*1048576)},true);toast('Elephant 配额已保存');refreshAll()}catch(e){toast(e.message)}}
+$('btnSavePriv').onclick=async()=>{try{await postJson('/api/privacy',{mode:$('privMode').value,tor_socks_port:+$('privTorPort').value||9050,i2p_sam_port:+$('privI2pPort').value||7656,socks5_port:+$('privSocksPort').value||0,allow_clearnet_fallback:$('privClearFb').checked},true);toast('匿名路由策略已保存');refreshAll()}catch(e){toast(e.message)}}
+$('btnRepairRs').onclick=async()=>{try{const r=await postJson('/api/elephant-erasure',{op:'repair_all',repair:true},true);toast(`RS 巡检完成：健康 ${r.healthy} / 修复 ${r.repaired_shards} 片`);refreshAll()}catch(e){toast(e.message)}}
+$('btnRunMig').onclick=async()=>{try{const op=$('migOp').value,v=$('migPath').value.trim();if(!v)throw Error('请输入路径或 URL');const body=op==='opds_fetch'?{op,url:v}:op==='export_calibre'?{op,dest_dir:v}:{op,path:v,encode_rs:true};const r=await postJson('/api/migrate',body,true);$('migResult').textContent=JSON.stringify(r,null,2);toast('搬运/迁移完成');refreshAll()}catch(e){toast(e.message)}}
+$('btnDlBundle').onclick=()=>{const k=$('adminKey').value.trim();if(!k)return toast('请先输入管理员密钥');const f=document.createElement('form');f.method='POST';f.action='/api/migrate-bundle';const inp=document.createElement('input');inp.type='hidden';inp.name='key';inp.value=k;f.append(inp);document.body.append(f);f.submit();f.remove()}
+$('btnBibtex').onclick=async()=>{try{const r=await postJson('/api/migrate',{op:'export_bibtex'},true);$('migResult').textContent=r.bibtex||'（暂无馆藏）';toast('已生成 BibTeX')}catch(e){toast(e.message)}}
+$('btnAnchorCat').onclick=async()=>{try{const r=await postJson('/api/chain-anchor',{},true);toast(`目录已锚定上链 #${r.height}`);refreshAll()}catch(e){toast(e.message)}}
+$('btnProposeSelf').onclick=async()=>{try{const pk=lastGov?.local_instance_pubkey;if(!pk)throw Error('未读取到本实例公钥');const r=await postJson('/api/governance',{op:'propose',action:'add_publisher',target_key:pk,label:'community-web'},true);toast(`提案 ${r.proposal_id}: ${r.status}`);refreshAll()}catch(e){toast(e.message)}}
 const doScrub=async()=>{try{const r=await postJson('/api/scrub',{repair:true},true);toast(`巡检完成：健康 ${r.ok} / 修复 ${r.repaired} / 异常 ${r.damaged}`);refreshAll()}catch(e){toast(e.message)}}
 $('btnScrub').onclick=$('btnScrub2').onclick=doScrub
 $('btnSignAttest').onclick=async()=>{try{await postJson('/api/attest-local',{},true);toast('已签发本机见证');refreshAll()}catch(e){toast(e.message)}}

@@ -76,9 +76,11 @@ class ElephantTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             st = elephant.status(d)
-            self.assertFalse(st['enabled'])
+            self.assertTrue(st['enabled'])
             self.assertEqual(st['budget_bytes'], 0)
-            self.assertFalse(st['can_accept_shards'])
+            st_off = elephant.save_config(d, {'enabled': False})
+            self.assertFalse(st_off['enabled'])
+            self.assertFalse(st_off['can_accept_shards'])
 
             st2 = elephant.save_config(d, {'enabled': True, 'budget_bytes': 1024 * 1024, 'min_free_bytes': 0})
             self.assertTrue(st2['enabled'])
