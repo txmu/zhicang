@@ -73,6 +73,8 @@ def _gen_mtls_bundle(tmp_dir: Path, names=('hop1', 'hop2', 'client')):
     )
     ca_path = tmp_dir / 'ca.pem'
     ca_path.write_bytes(ca_cert.public_bytes(serialization.Encoding.PEM))
+    from ziokt.protocol import make_private
+    make_private(ca_path)
 
     out = {'ca': str(ca_path)}
     for nm in names:
@@ -93,8 +95,8 @@ def _gen_mtls_bundle(tmp_dir: Path, names=('hop1', 'hop2', 'client')):
         kp = tmp_dir / f'{nm}.key'
         cp.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
         kp.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
-        if os.name != 'nt':
-            os.chmod(kp, 0o600)
+        make_private(cp)
+        make_private(kp)
         fp = hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()
         out[nm] = {'cert': str(cp), 'key': str(kp), 'fp': fp}
     return out
@@ -107,8 +109,8 @@ class ZioktCommunityMultiHopDefaultTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
             base = Path(td).resolve()
-            if os.name != 'nt':
-                os.chmod(base, 0o700)
+            from ziokt.protocol import make_private
+            make_private(base)
             certs = _gen_mtls_bundle(base)
 
             # Verify default mode is ziokt_multihop & fail-closed when unconfigured
@@ -172,8 +174,7 @@ class ZioktCommunityMultiHopDefaultTests(unittest.TestCase):
                         'schema': 'ziokt.remote.v1', 'host': '127.0.0.1', 'port': port,
                         'certificate': certs['client']['cert'], 'private_key': certs['client']['key'], 'ca': certs['ca'],
                     }), encoding='utf-8')
-                    if os.name != 'nt':
-                        os.chmod(p, 0o600)
+                    make_private(p)
 
                 node_dir = base / 'zhicang_node'
                 st = privacy.save({
