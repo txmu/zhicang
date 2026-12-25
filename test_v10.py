@@ -69,7 +69,7 @@ class PreservationV10Test(unittest.TestCase):
                 lib.db.close()
 
     def test_opds_and_prometheus_metrics(self):
-        snapshot = json.loads(Path('/opt/zhicang/assets/seed.json').read_bytes())
+        snapshot = json.loads((Path(__file__).resolve().parent / 'assets' / 'seed.json').read_bytes())
         xml_bytes = preservation.render_opds(snapshot, 'http://127.0.0.1:8791', is_metadata=1, page=0, page_size=5)
         xml_text = xml_bytes.decode('utf-8')
         self.assertIn('http://opds-spec.org/2010/catalog', xml_text)
@@ -140,7 +140,7 @@ class ElephantShardsAndChallengeTest(unittest.TestCase):
 
 class SwarmhollerAndMcpV10Test(unittest.TestCase):
     def test_swarmholler_range_and_sort(self):
-        snapshot = json.loads(Path('/opt/zhicang/assets/seed.json').read_bytes())
+        snapshot = json.loads((Path(__file__).resolve().parent / 'assets' / 'seed.json').read_bytes())
         with tempfile.TemporaryDirectory() as td:
             res = swarmholler.search(Path(td), snapshot, max_gb=5.0, sort='size_desc', limit=10)
             self.assertGreater(res['count'], 0)

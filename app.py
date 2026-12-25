@@ -133,7 +133,7 @@ def page():
 
 
 def export_public(path,report=None,mesh=None):
-    template = Path(__file__).with_name("index.html").read_text()
+    template = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
     a = template.index('<section class="panel" id="live"')
     b = template.index("</script>", a) + len("</script>")
     html = (template[:a] + template[b:]).replace("location.protocol==='file:'", "true")

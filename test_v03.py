@@ -6,7 +6,7 @@ import library, app, volunteer
 
 class V03(unittest.TestCase):
     def test_transfer(self):
-        with tempfile.TemporaryDirectory() as temp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
             root = Path(temp)
             ready = threading.Event()
 
@@ -154,7 +154,7 @@ class V03(unittest.TestCase):
             path = Path(tmp) / "public.html"
             app.export_public(path)
             for item in ["/manage", "/api/", "admin.key", "Bearer "]:
-                self.assertNotIn(item, path.read_text())
+                self.assertNotIn(item, path.read_text(encoding="utf-8"))
 
     def test_catalog(self):
         with tempfile.TemporaryDirectory() as temp:

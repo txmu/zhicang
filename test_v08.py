@@ -53,7 +53,7 @@ class AttestationPerTargetTest(unittest.TestCase):
 
 class SwarmhollerTest(unittest.TestCase):
     def test_index_and_search(self):
-        snapshot = json.loads(Path('/opt/zhicang/assets/seed.json').read_bytes())
+        snapshot = json.loads((Path(__file__).resolve().parent / 'assets' / 'seed.json').read_bytes())
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             _, rebuilt1 = swarmholler.ensure_index(d, snapshot)

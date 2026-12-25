@@ -129,7 +129,7 @@ def query(data_dir, raw_url):
         raise ProtocolError('INVALID_REQUEST', 'invalid chain identifier')
     if route.path == '/api/explorer/chains':
         return list_chains(data_dir)
-    root = corium_root(data_dir)
+    root = corium_root(data_dir).resolve()
     exp = ChainExplorer(root, chain)
     if route.path == '/api/explorer/catalogs':
         raw_lim = params.get('limit', ['50'])

@@ -64,7 +64,7 @@ jobs:
 
   macos-gui:
     name: macOS (Native Qt6 + Tk + Web Desktop)
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -100,27 +100,31 @@ jobs:
           cpu: 2
           usesh: true
           prepare: |
-            pkg install -y python311 py311-sqlite3 py311-tkinter py311-cryptography xorg-vfbserver xwd ImageMagick7-nox11 noto-sc
+            pkg install -y python3 xorg-vfbserver xwd ImageMagick7-nox11 noto-sc || pkg install -y python3 xorg-vfbserver xwd ImageMagick7-nox11
+            PYTAG=$(python3 -c 'import sys; print(f"py{sys.version_info[0]}{sys.version_info[1]}")')
+            echo "FreeBSD Python tag: $PYTAG"
+            pkg install -y "${PYTAG}-sqlite3" "${PYTAG}-tkinter"
+            pkg install -y "${PYTAG}-cryptography" || true
           run: |
             set -e
             uname -a
-            python3.11 --version
-            python3.11 -c "import cryptography, tkinter, sqlite3; print('cryptography:', cryptography.__version__)"
+            python3 --version
+            python3 -c "import tkinter, sqlite3; print('tkinter & sqlite3 OK')"
             mkdir -p gui-artifacts
-            python3.11 -m unittest test_platform test_gui -v
-            if python3.11 -c "from cryptography.hazmat.primitives.asymmetric import ed25519; import cryptography; v=tuple(int(x) for x in cryptography.__version__.split('.')[:2]); assert v >= (45, 0)" 2>/dev/null; then
-              python3.11 -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 -v
+            python3 -m unittest test_platform test_gui -v
+            if python3 -c "import cryptography; v=tuple(int(x) for x in cryptography.__version__.split('.')[:2]); print('cryptography:', cryptography.__version__); assert v >= (45, 0)" 2>/dev/null; then
+              python3 -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 -v
               Xvfb :99 -screen 0 1440x960x24 &
               XVFB_PID=$!
               sleep 2
-              DISPLAY=:99 python3.11 ci_verify_gui.py --backends tk --out-dir gui-artifacts
+              DISPLAY=:99 python3 ci_verify_gui.py --backends tk --out-dir gui-artifacts
               kill $XVFB_PID || true
             else
-              echo "FreeBSD pkg cryptography < 45 (no ML-DSA); running Tk GUI smoke test with local mock server"
+              echo "FreeBSD pkg cryptography < 45 or absent; running native Tk GUI E2E on Xvfb with local mock API"
               Xvfb :99 -screen 0 1440x960x24 &
               XVFB_PID=$!
               sleep 2
-              DISPLAY=:99 python3.11 - <<'PY'
+              DISPLAY=:99 python3 - <<'PY'
             import http.server, json, threading, time
             from pathlib import Path
             import gui_core, gui_tk, ci_verify_gui, platform_compat

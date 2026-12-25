@@ -162,9 +162,9 @@ class IntegrationTest(unittest.TestCase):
             d = Path(td)
             out = d / 'public.html'
             with patch.object(app, 'root', d), patch.object(app, 'db', d / 'snapshot.json'):
-                (d / 'snapshot.json').write_bytes(Path('/opt/zhicang/assets/seed.json').read_bytes())
+                (d / 'snapshot.json').write_bytes((Path(__file__).resolve().parent / 'assets' / 'seed.json').read_bytes())
                 app.export_public(out)
-            html = out.read_text()
+            html = out.read_text(encoding='utf-8')
             for marker in ('__MESH__', '__ATTEST__', '__POLICY__', '__CONTRIBUTION__', '__SNAPSHOT__'):
                 self.assertNotIn(marker, html)
             self.assertIn(identity.VERSION, html)

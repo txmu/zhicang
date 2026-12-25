@@ -1,7 +1,10 @@
 """SaveAnna catalog snapshots. The chain binds both SHA-256 and the swarm."""
 from pathlib import Path
 import os,sys,subprocess,json,sqlite3,base64,hashlib,time,socket,re,contextlib
-import libtorrent as lt
+try:
+    import libtorrent as lt
+except ImportError:
+    lt = None
 import bt_policy
 from urllib.request import build_opener,ProxyHandler
 HERE=Path(__file__).resolve().parent
