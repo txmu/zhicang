@@ -1,5 +1,6 @@
 """Zero-dependency native tkinter/ttk desktop client (qBittorrent 3-pane layout for Win/macOS/BSD/Linux)."""
 import json
+import queue
 import threading
 import tkinter as tk
 import webbrowser
@@ -19,6 +20,7 @@ class ZhicangTkApp(tk.Tk):
         self.current_rows = []
         self._pol_loaded = False
         self._el_loaded = False
+        self._ui_queue = queue.Queue()
 
         self.title('知藏 · Zhicang Desktop (Tk)')
         self.geometry('1220x800')
@@ -33,6 +35,7 @@ class ZhicangTkApp(tk.Tk):
         self._build_statusbar()
         self.refresh_all()
         self.run_search()
+        self.after(50, self._drain_queue)
         self.after(8000, self._tick)
 
     def _build_toolbar(self):
@@ -158,6 +161,21 @@ class ZhicangTkApp(tk.Tk):
         self.sb2.pack(side='left', padx=12)
         self.sb3.pack(side='right', padx=6)
 
+    def _drain_queue(self):
+        while True:
+            try:
+                fn = self._ui_queue.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                fn()
+            except tk.TclError:
+                return
+        try:
+            self.after(50, self._drain_queue)
+        except tk.TclError:
+            pass
+
     def _tick(self):
         self.refresh_all()
         self.after(8000, self._tick)
@@ -166,10 +184,7 @@ class ZhicangTkApp(tk.Tk):
         def _w():
             snap = self.client.snapshot()
             snap['_sidebar'] = self.client.catalog_sources()
-            try:
-                self.after(0, lambda: self._apply_snapshot(snap))
-            except (RuntimeError, tk.TclError):
-                pass
+            self._ui_queue.put(lambda s=snap: self._apply_snapshot(s))
         threading.Thread(target=_w, daemon=True).start()
 
     def _apply_snapshot(self, snap):
@@ -238,10 +253,8 @@ class ZhicangTkApp(tk.Tk):
                 res = self.client.search(query=q, source=src, level=lv, is_metadata=kd, max_gb=max_gb, sort=sort, limit=150)
             except Exception:
                 res = {'results': []}
-            try:
-                self.after(0, lambda: self._apply_rows(res.get('results', [])))
-            except (RuntimeError, tk.TclError):
-                pass
+            rows = res.get('results', [])
+            self._ui_queue.put(lambda r=rows: self._apply_rows(r))
         threading.Thread(target=_w, daemon=True).start()
 
     def _apply_rows(self, rows):

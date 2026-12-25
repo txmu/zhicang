@@ -90,6 +90,7 @@ jobs:
   freebsd-gui:
     name: FreeBSD 14 (Native Tk + Platform Verification)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Verify Zhicang GUI & Platform on FreeBSD 14.2 VM
@@ -100,7 +101,7 @@ jobs:
           cpu: 2
           usesh: true
           prepare: |
-            pkg install -y python3 xorg-vfbserver xwd ImageMagick7-nox11 noto-sc || pkg install -y python3 xorg-vfbserver xwd ImageMagick7-nox11
+            pkg install -y python3 xorg-vfbserver xwd ImageMagick7-nox11
             PYTAG=$(python3 -c 'import sys; print(f"py{sys.version_info[0]}{sys.version_info[1]}")')
             echo "FreeBSD Python tag: $PYTAG"
             pkg install -y "${PYTAG}-sqlite3" "${PYTAG}-tkinter"
@@ -112,18 +113,15 @@ jobs:
             python3 -c "import tkinter, sqlite3; print('tkinter & sqlite3 OK')"
             mkdir -p gui-artifacts
             python3 -m unittest test_platform test_gui -v
+            Xvfb :99 -screen 0 1440x960x24 </dev/null >/tmp/xvfb.log 2>&1 &
+            XVFB_PID=$!
+            trap 'kill $XVFB_PID 2>/dev/null || true' EXIT
+            sleep 2
             if python3 -c "import cryptography; v=tuple(int(x) for x in cryptography.__version__.split('.')[:2]); print('cryptography:', cryptography.__version__); assert v >= (45, 0)" 2>/dev/null; then
               python3 -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 -v
-              Xvfb :99 -screen 0 1440x960x24 &
-              XVFB_PID=$!
-              sleep 2
               DISPLAY=:99 python3 ci_verify_gui.py --backends tk --out-dir gui-artifacts
-              kill $XVFB_PID || true
             else
               echo "FreeBSD pkg cryptography < 45 or absent; running native Tk GUI E2E on Xvfb with local mock API"
-              Xvfb :99 -screen 0 1440x960x24 &
-              XVFB_PID=$!
-              sleep 2
               DISPLAY=:99 python3 - <<'PY'
             import http.server, json, threading, time
             from pathlib import Path
@@ -166,7 +164,6 @@ jobs:
             print(json.dumps(res, indent=2))
             srv.shutdown()
             PY
-              kill $XVFB_PID || true
             fi
       - uses: actions/upload-artifact@v4
         if: always()

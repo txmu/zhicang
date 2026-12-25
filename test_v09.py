@@ -80,6 +80,7 @@ class V09Test(unittest.TestCase):
                     c.execute('INSERT INTO blocks VALUES (2, ?, ?, 1002, ?, 1.0, ?)', ('b' * 64, 'a' * 64, 'v1', json.dumps([t2])))
                     c.execute('INSERT INTO transactions VALUES (?, ?, 1001, 1, ?, ?)', (t1, 'ziokt_content', make_tx(1), 'keyA'))
                     c.execute('INSERT INTO transactions VALUES (?, ?, 1002, 2, ?, ?)', (t2, 'ziokt_content', make_tx(2), 'keyB'))
+                c.close()
                 rows = mesh.recent(limit=5)
                 # keyB is revoked, so only keyA's tx should appear!
                 self.assertEqual(len(rows), 1)

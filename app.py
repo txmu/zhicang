@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 HOSTED=bool(os.getenv("ZIOKT_HOSTED_PORT"))
 PORT=int(os.getenv("ZIOKT_HOSTED_PORT",os.getenv("ZC_PORT","8791")))
 BASE=os.getenv("CP_BASE_PATH","") if HOSTED else ""
-root=Path(os.environ['ZIOKT_HOSTED_DATA_DIR']) if HOSTED else platform_compat.default_data_dir()
+root=(Path(os.environ['ZIOKT_HOSTED_DATA_DIR']) if HOSTED else platform_compat.default_data_dir()).resolve()
 db = root / "snapshot.json"
 url = "https://saveanna.org/data/swarm_triage.json"
 keys = ["dead", "critical", "endangered", "healthy"]

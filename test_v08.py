@@ -115,6 +115,7 @@ class ExplorerTest(unittest.TestCase):
                 c.execute('INSERT INTO blocks VALUES (0, ?, ?, 1000, ?, 1.0, ?)', ('0' * 64, '', 'v1', '[]'))
                 c.execute('INSERT INTO blocks VALUES (1, ?, ?, 1010, ?, 1.0, ?)', ('1' * 64, '0' * 64, 'v1', json.dumps([tx_hash])))
                 c.execute('INSERT INTO transactions VALUES (?, ?, 1009, 1, ?, ?)', (tx_hash, 'ziokt_content', data_json, 'pub123'))
+            c.close()
 
             with patch.dict(os.environ, {'ZC_CORIUM_ROOT': str(corium), 'ZC_CHAIN': 'SaveAnna'}):
                 chains = explorer.query(td, '/api/explorer/chains')

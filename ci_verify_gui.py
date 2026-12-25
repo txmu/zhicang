@@ -30,17 +30,30 @@ def _free_port():
 
 
 def _start_embedded_server(data_dir: Path, port: int):
+    data_dir = Path(data_dir).resolve()
+    data_dir.mkdir(parents=True, exist_ok=True)
     os.environ['ZC_DATA'] = str(data_dir)
     os.environ['ZC_PORT'] = str(port)
     os.environ['ZC_OFFLINE'] = '1'
     import app
     import server
 
-    t = threading.Thread(target=server.main, daemon=True)
+    srv_err = []
+
+    def _run():
+        try:
+            server.main()
+        except Exception as exc:
+            import traceback
+            srv_err.append(traceback.format_exc())
+
+    t = threading.Thread(target=_run, daemon=True)
     t.start()
     client = gui_core.ZhicangClient(f'http://127.0.0.1:{port}')
     deadline = time.monotonic() + 30.0
     while time.monotonic() < deadline:
+        if srv_err:
+            raise RuntimeError('Embedded Zhicang server crashed:\n' + srv_err[0])
         try:
             ident = client._get('/api/identity', timeout=2)
             if ident.get('payload', {}).get('version') == identity.VERSION:
@@ -220,6 +233,7 @@ def verify_tk(client: gui_core.ZhicangClient, out_dir: Path, tag: str, tmp_dir: 
     def pump_until(pred, timeout=15.0, desc='condition'):
         end = time.monotonic() + timeout
         while time.monotonic() < end:
+            app._drain_queue()
             app.update()
             if pred():
                 return
@@ -322,13 +336,31 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description='CI end-to-end GUI verification for Zhicang')
     ap.add_argument('--backends', default='qt,tk,web', help='Comma-separated backends to verify: qt,tk,web')
     ap.add_argument('--out-dir', default='gui-artifacts', help='Directory for screenshots and report JSON')
+    ap.add_argument('--single-backend', default='', help='Internal: run one backend against an existing server URL')
+    ap.add_argument('--url', default='', help='Internal: existing server URL')
+    ap.add_argument('--admin-key', default='', help='Internal: admin key for existing server')
+    ap.add_argument('--tmp-dir', default='', help='Internal: scratch dir')
     args = ap.parse_args(argv)
 
     out_dir = Path(args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     tag = platform.system().lower()
-    requested = [b.strip() for b in args.backends.split(',') if b.strip()]
 
+    if args.single_backend:
+        client = gui_core.ZhicangClient(args.url, admin_key=args.admin_key)
+        tmp = Path(args.tmp_dir) if args.tmp_dir else out_dir
+        if args.single_backend == 'qt':
+            res = verify_qt(client, out_dir, tag, tmp)
+        elif args.single_backend == 'tk':
+            res = verify_tk(client, out_dir, tag, tmp)
+        elif args.single_backend == 'web':
+            res = verify_web(client, out_dir, tag)
+        else:
+            raise ValueError(f'unknown backend: {args.single_backend}')
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+
+    requested = [b.strip() for b in args.backends.split(',') if b.strip()]
     report = {
         'version': identity.VERSION,
         'system': platform.system(),
@@ -340,7 +372,7 @@ def main(argv=None):
     }
 
     with tempfile.TemporaryDirectory(prefix='zc-ci-gui-', ignore_cleanup_errors=True) as td:
-        tmp = Path(td)
+        tmp = Path(td).resolve()
         port = _free_port()
         client, _app = _start_embedded_server(tmp / 'data', port)
         report['seed'] = _seed_sample_data(client, tmp)
@@ -350,12 +382,26 @@ def main(argv=None):
         assert Path(shortcut).exists(), f'Shortcut not created: {shortcut}'
         report['shortcut_created'] = str(Path(shortcut).name)
 
-        if 'qt' in requested:
-            report['results']['qt'] = verify_qt(client, out_dir, tag, tmp)
-        if 'tk' in requested:
-            report['results']['tk'] = verify_tk(client, out_dir, tag, tmp)
-        if 'web' in requested:
-            report['results']['web'] = verify_web(client, out_dir, tag)
+        # Isolate each GUI toolkit (Qt6 / Tk / Chromium) in its own subprocess to avoid Cocoa/X11/Win32 event-loop conflicts
+        for backend in requested:
+            cmd = [
+                sys.executable,
+                '-B',
+                str(Path(__file__).resolve()),
+                '--single-backend', backend,
+                '--url', client.base_url,
+                '--admin-key', client.admin_key,
+                '--out-dir', str(out_dir),
+                '--tmp-dir', str(tmp),
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+            if proc.returncode != 0:
+                raise RuntimeError(
+                    f'GUI backend "{backend}" failed (rc={proc.returncode}):\n'
+                    f'STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}'
+                )
+            lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
+            report['results'][backend] = json.loads(lines[-1])
 
     report_path = out_dir / f'gui-verify-report-{tag}.json'
     report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')

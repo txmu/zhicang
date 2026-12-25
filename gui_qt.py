@@ -222,11 +222,11 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
         self.books_table.setHorizontalHeaderLabels(['题名', '大小', '校验状态', 'SHA-256'])
         self.books_table.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
         al.addWidget(self.books_table)
-        self.tabs.addTab(arch_w, '私有馆藏 & BagIt')
+        self.tabs.addTab(arch_w, '私有馆藏 && BagIt')
 
         # Explorer & Attestation tab
         self.txt_chain = QtWidgets.QPlainTextEdit(readOnly=True)
-        self.tabs.addTab(self.txt_chain, '区块时间线 & 互证')
+        self.tabs.addTab(self.txt_chain, '区块时间线 && 互证')
 
         vsplit.addWidget(self.tabs)
         vsplit.setSizes([470, 270])
