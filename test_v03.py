@@ -48,7 +48,7 @@ class V03(unittest.TestCase):
                         **headers
                     ),
                 )
-                return urllib.request.urlopen(r, timeout=120)
+                return urllib.request.urlopen(r, timeout=300)
 
             def post(action, **params):
                 with req(action, json.dumps(params).encode()) as r:

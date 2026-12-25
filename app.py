@@ -533,6 +533,11 @@ class Server(BaseHTTPRequestHandler):
 
 
 class LocalServer(ThreadingHTTPServer):
+    def server_bind(self):
+        super(HTTPServer, self).server_bind()
+        self.server_name = self.server_address[0]
+        self.server_port = self.server_address[1]
+
     def service_actions(self):
         import time
 

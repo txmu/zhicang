@@ -117,11 +117,12 @@ jobs:
             XVFB_PID=$!
             trap 'kill $XVFB_PID 2>/dev/null || true' EXIT
             sleep 2
-            if python3 -c "import cryptography; v=tuple(int(x) for x in cryptography.__version__.split('.')[:2]); print('cryptography:', cryptography.__version__); assert v >= (45, 0)" 2>/dev/null; then
+            if python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; mldsa.MLDSA65PrivateKey.generate()" 2>/dev/null; then
               python3 -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 -v
               DISPLAY=:99 python3 ci_verify_gui.py --backends tk --out-dir gui-artifacts
             else
-              echo "FreeBSD pkg cryptography < 45 or absent; running native Tk GUI E2E on Xvfb with local mock API"
+              echo "FreeBSD system OpenSSL lacks ML-DSA-65; running unit tests + native Tk GUI E2E on Xvfb with local mock API"
+              python3 -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 -v
               DISPLAY=:99 python3 - <<'PY'
             import http.server, json, threading, time
             from pathlib import Path

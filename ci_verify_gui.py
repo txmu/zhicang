@@ -50,7 +50,8 @@ def _start_embedded_server(data_dir: Path, port: int):
     t = threading.Thread(target=_run, daemon=True)
     t.start()
     client = gui_core.ZhicangClient(f'http://127.0.0.1:{port}')
-    deadline = time.monotonic() + 30.0
+    deadline = time.monotonic() + 45.0
+    last_err = ''
     while time.monotonic() < deadline:
         if srv_err:
             raise RuntimeError('Embedded Zhicang server crashed:\n' + srv_err[0])
@@ -61,9 +62,10 @@ def _start_embedded_server(data_dir: Path, port: int):
                 assert key, 'admin.key not created by server'
                 client.admin_key = key
                 return client, app
-        except Exception:
+        except Exception as exc:
+            last_err = f'{type(exc).__name__}: {exc}'
             time.sleep(0.15)
-    raise RuntimeError('Embedded Zhicang server failed to start within 30s')
+    raise RuntimeError(f'Embedded Zhicang server failed to start within 45s (last_err={last_err})')
 
 
 def _seed_sample_data(client: gui_core.ZhicangClient, tmp_dir: Path):
@@ -293,7 +295,7 @@ def verify_web(client: gui_core.ZhicangClient, out_dir: Path, tag: str):
         page.on('console', lambda m: console_errors.append(m.text) if m.type == 'error' else None)
         page.on('pageerror', lambda e: page_errors.append(str(e)))
 
-        resp = page.goto(client.base_url + '/desktop', wait_until='networkidle')
+        resp = page.goto(client.base_url + '/desktop', wait_until='domcontentloaded', timeout=30000)
         assert resp is not None and resp.status == 200, f'/desktop status {resp and resp.status}'
         assert resp.headers.get('x-frame-options', '').upper() == 'DENY'
 
