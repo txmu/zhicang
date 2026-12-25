@@ -508,7 +508,7 @@ def verify_web(client: gui_core.ZhicangClient, out_dir: Path, tag: str):
         page.click('#btnTheme')
         page.click('.tab[data-tab="tReader"]')
         page.click('#btnDeskLoadShelf')
-        page.wait_for_function('document.querySelectorAll("#deskBookSel option").length >= 3', timeout=10000)
+        page.wait_for_function('document.getElementById("deskReaderOut").textContent.includes("===")', timeout=10000)
         p2 = out_dir / f'web-{tag}-desktop-dark-en-reader.png'
         page.screenshot(path=str(p2))
         shots.append({'file': p2.name, 'bytes': p2.stat().st_size})

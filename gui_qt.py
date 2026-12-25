@@ -357,6 +357,8 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
         self.reader_books_table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         self.reader_books_table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.reader_books_table.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
+        self.reader_books_table.setColumnWidth(1, 74)
+        self.reader_books_table.setColumnWidth(2, 54)
         self.reader_books_table.cellClicked.connect(self._on_reader_book_clicked)
         ll.addWidget(self.reader_books_table)
         rw.addWidget(left)
@@ -397,7 +399,7 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
         stage_split.setSizes([360, 460, 220])
         cl.addWidget(stage_split)
         rw.addWidget(center)
-        rw.setSizes([280, 760])
+        rw.setSizes([340, 700])
         return self._add_tab(rw, 'tab.reader')
 
     def _build_news_tab(self) -> int:

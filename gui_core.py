@@ -66,7 +66,7 @@ def sidebar_counts(stats, rows=None, locale='zh-CN'):
     return {
         'status': [
             ('all', i18n.t('sidebar.all_packages', loc), int(s.get('total', 0))),
-            ('0', f'{dl[0]} (0)', int(s.get('dead', 0))),
+            ('0', dl[0] if '(0)' in dl[0] else f'{dl[0]} (0)', int(s.get('dead', 0))),
             ('1', f'{dl[1]} (1–2)', int(s.get('critical', 0))),
             ('2', f'{dl[2]} (3–5)', int(s.get('endangered', 0))),
             ('3', f'{dl[3]} (6+)', int(s.get('healthy', 0))),

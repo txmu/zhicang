@@ -279,7 +279,7 @@ function renderSidebar(stats,catRows){
    sb.append(el)
   }
  }
- addGroup(i18nMap['sidebar.status']||'状态 (Status)','level',[['all',i18nMap['sidebar.all_packages']||'全部资源包',s.total],['0',labels[0]+' (0)',s.dead,colors[0]],['1',labels[1]+' (1–2)',s.critical,colors[1]],['2',labels[2]+' (3–5)',s.endangered,colors[2]],['3',labels[3]+' (6+)',s.healthy,colors[3]]])
+ addGroup(i18nMap['sidebar.status']||'状态 (Status)','level',[['all',i18nMap['sidebar.all_packages']||'全部资源包',s.total],['0',labels[0].includes('(0)')?labels[0]:labels[0]+' (0)',s.dead,colors[0]],['1',labels[1]+' (1–2)',s.critical,colors[1]],['2',labels[2]+' (3–5)',s.endangered,colors[2]],['3',labels[3]+' (6+)',s.healthy,colors[3]]])
  addGroup(i18nMap['sidebar.type']||'类型 (Type)','kind',[['all',i18nMap['sidebar.all_types']||'全部类型',s.total],['1',i18nMap['sidebar.metadata']||'元数据',meta],['0',i18nMap['sidebar.content']||'内容包',content]])
  const topSrc=[['',i18nMap['sidebar.all_sources']||'全部来源',s.total],...[...srcs.entries()].sort((a,b)=>b[1]-a[1]).slice(0,18).map(([k,v])=>[k,k,v])]
  addGroup(i18nMap['sidebar.sources']||'来源 (Sources)','source',topSrc)

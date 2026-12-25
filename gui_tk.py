@@ -423,9 +423,9 @@ class ZhicangTkApp(tk.Tk):
         self._tk_photo = None
         if ch.get('image_base64') and ch.get('mime') in ('image/png', 'image/gif'):
             try:
-                self._tk_photo = tk.PhotoImage(data=ch['image_base64'])
+                self._tk_photo = tk.PhotoImage(data=ch['image_base64']).subsample(2, 2)
                 self.reader_img_lbl.config(image=self._tk_photo)
-                self.reader_img_lbl.pack(side='left', padx=4)
+                self.reader_img_lbl.pack(side='left', before=self.reader_txt, padx=4)
             except tk.TclError:
                 self.reader_img_lbl.pack_forget()
         else:
