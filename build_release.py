@@ -15,7 +15,7 @@ def signing(scope):
     path=private/(scope+'.private')
     if not path.exists():
         credential,pq,ed=create_credential(policy,scope,'zhicang-'+scope,now-60,now+5*365*86400)
-        with path.open('x') as f:json.dump(dict(cred=asdict(credential),pq=pem(pq),ed=pem(ed)),f)
+        with path.open('x', encoding='utf-8') as f:json.dump(dict(cred=asdict(credential),pq=pem(pq),ed=pem(ed)),f)
     saved=read(path)
     return Credential(**saved['cred']),load_private(saved['pq'].encode()),load_private(saved['ed'].encode())
 pub,pq,ed=signing('zsa')
@@ -41,5 +41,5 @@ m=dict(**common,schema='ziokt.zsa-manifest.pq.v1',pricing_model='free',name='知
 doc={'policy':asdict(policy),'revoked':[]}
 for name,obj in [('publisher',asdict(pub)),('authority',asdict(root)),('manifest',dict(manifest=m,proof=stamp(m))),('policy',dict(document=doc,proof=sign(policy,root,'update',encoded(doc),rpq,red)))]:
     (out/(name+'.json')).write_bytes(encoded(obj))
-(out/'publisher.id').write_text(pub.id+'\n')
+(out/'publisher.id').write_text(pub.id+'\n', encoding='utf-8')
 print(pub.id,sha(artifact))

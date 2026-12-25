@@ -39,7 +39,7 @@ def stats(directory=None):
             data=observe(raw,previous,time.time())
             if data['online'] and data!=previous:
                 temp=state.with_suffix('.tmp')
-                temp.write_text(json.dumps(data))
+                temp.write_text(json.dumps(data), encoding='utf-8')
                 temp.replace(state)
             data.update(version=VERSION,project='saveanna-metadata')
             receipt=security.sign(data,(directory/'instance.key').read_bytes(),DOMAIN)

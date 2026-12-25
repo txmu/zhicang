@@ -3,9 +3,9 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f5ef;color:#183531;font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}main,nav{width:min(1140px,93%);margin:auto}header{background:#fff;border-bottom:1px solid #dedfd6}nav,.flex{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}nav{height:72px}nav b{font: bold 24px serif;letter-spacing:2px}nav b:before{content:'◩';margin-right:9px;color:#15715e}small,footer{color:#647773;font-size:13px}a{color:#146851;text-decoration:none}button,select,input{background:white;color:inherit;font:inherit;border:1px solid #d6ddd8;border-radius:8px;padding:8px 12px;max-width:100%}button{cursor:pointer}button:disabled{opacity:.4;cursor:default}button:hover:not(:disabled),.sel{border-color:#187763;background:#edf7ef}h1,h2,p{margin:0}h1{font: bold 32px/1.5 serif}h2{font-size:19px}section{margin:26px 0}.hero{background:#123f38;color:white;padding:26px 30px;border-radius:16px}.hero small{color:#c2e1d8}.hero strong{font-size:clamp(26px,4vw,40px);display:block;line-height:1.4}.hero .flex{justify-content:flex-start;gap:8px 9%}.bar{display:flex;overflow:hidden;height:13px;margin:22px 0 9px;border-radius:6px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}.cards button{text-align:left;padding:15px}.cards strong{display:block;font-size:25px}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px}.panel{background:white;border:1px solid #e0e4dc;border-radius:14px;padding:20px}.filters{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}.filters input{flex:1;min-width:155px}.primary{background:#156653;color:white}.primary:hover:not(:disabled){background:#15493e}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}td,th{padding:11px 8px;border-bottom:1px solid #edf0ec;white-space:nowrap}th{color:#617771;font-weight:500;background:#f6f8f5}td:first-child{white-space:normal;overflow-wrap:anywhere;min-width:200px;max-width:410px}td:nth-child(n+4),th:nth-child(n+4){text-align:right}footer{padding:0 0 42px}#chart{margin:15px 0}#chart svg{width:100%;height:115px}#status{font-size:13px}#status.warn{color:#ad4928}#pager{margin-top:16px}#pager button{margin-left:6px}@media(max-width:680px){.cards{grid-template-columns:1fr 1fr}.panel,.hero{padding:14px}h1{font-size:26px}nav small{display:none}.filters select{flex:1}.hero .flex{gap:15px}.cards button{padding:10px}}
 </style>
-<header><nav><div><b>知藏</b> <small>ZIOKT LIBRARY　 /　 1.2</small></div><div class="flex"><a href="/desktop">桌面工作台</a><a href="/explorer">SaveAnna 区块浏览器</a><a href="/opds">OPDS 1.2 目录</a><a href="/metrics">Metrics</a><a href="https://saveanna.org/" target="_blank" rel="noopener">Save Anna 官网 ↗</a></div></nav></header>
-<main><section class="flex"><div><small>公共知识保存观察站　 /　 SAVE ANNA</small><h1>馆藏资源健康概览</h1></div><div id="status"></div></section>
-<section id="portable" hidden class="panel"><div class="flex"><b>知藏公共目录　·　只读</b><small>Ziokt Standard Application　/　zhicang @ 1.2.0</small></div><small>数据由知藏独立整理。选择健康状态，或按资源包名称、来源与类型筛选。数据时间见右上角。</small></section>
+<header><nav><div><b>知藏</b> <small>ZIOKT LIBRARY　 /　 1.3</small></div><div class="flex"><a href="/library" id="navLib">图书馆 & 新闻组</a><a href="/desktop" id="navDesk">桌面工作台</a><a href="/explorer" id="navExp">SaveAnna 区块浏览器</a><a href="/opds" id="navOpds">OPDS 1.2 目录</a><a href="/metrics">Metrics</a><a href="https://saveanna.org/" target="_blank" rel="noopener">Save Anna ↗</a><select id="pubLang" aria-label="Language" style="padding:4px 8px"><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="en">English</option><option value="ja">日本語</option></select></div></nav></header>
+<main><section class="flex"><div><small id="heroSub">公共知识保存观察站　 /　 SAVE ANNA</small><h1 id="heroH1">馆藏资源健康概览</h1></div><div id="status"></div></section>
+<section id="portable" hidden class="panel"><div class="flex"><b>知藏公共目录　·　只读</b><small>Ziokt Standard Application　/　zhicang @ 1.3.0</small></div><small>数据由知藏独立整理。选择健康状态，或按资源包名称、来源与类型筛选。数据时间见右上角。</small></section>
 <details class="panel"><summary>安装知藏与 Ziokt 应用运行时（Linux / Windows / macOS / BSD）</summary><p>Linux x86-64 / arm64 · Windows 10/11 (PowerShell) · macOS (Intel / Apple Silicon) · FreeBSD / OpenBSD / NetBSD · CPython 3.11–3.13 · 管理台仅监听本机</p><code style="overflow-wrap:anywhere">curl -fsSL https://cp.2u.quest/zhicang/install.sh | bash</code></details>
 <section class="panel" id="chainPanel" hidden><div class="flex"><h2 id="chainTitle"></h2><strong id="chainStatus"></strong></div>
 <p id="chainInfo"></p><p id="attestLine"></p><small id="policyLine"></small><details><summary>核对交易、区块与目录摘要</summary><pre id="chainProof" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><a id="magnet">用 P2P 客户端获取这份目录</a></details>
@@ -21,7 +21,7 @@
 <div class="hero"><div class="flex" id="totals"></div><div class="bar" id="bar"></div><small>按资源数量分布　·　选择下方状态卡片筛选目录</small></div>
 <div class="cards" id="cards"></div>
 <section class="panel" id="live" hidden>
-<div class="flex"><h2>知藏馆员</h2><a href="/desktop">桌面工作台 (qB 风格)</a><a href="/explorer">区块浏览器</a><a href="/opds">OPDS 1.2</a><a href="/metrics">OpenMetrics</a><a href="/api/identity">ZSA 身份</a><a href="/api/components">组件状态</a><a href="/manage">管理馆藏与节点 ↗</a></div>
+<div class="flex"><h2>知藏馆员</h2><a href="/library">图书馆 & 新闻组</a><a href="/desktop">桌面工作台 (qB 风格)</a><a href="/feeds/all.atom">Atom 订阅</a><a href="/explorer">区块浏览器</a><a href="/opds">OPDS 1.2</a><a href="/metrics">OpenMetrics</a><a href="/api/identity">ZSA 身份</a><a href="/api/components">组件状态</a><a href="/manage">管理馆藏与节点 ↗</a></div>
 <small id="network">正在读取 Ziokt 网关…</small>
 <form class="filters" id="qa"><input id="question" list="topics" placeholder="试问：濒危元数据有多少？" maxlength="220" required><button class="primary">查询</button></form>
 <datalist id="topics"><option>馆藏健康报告</option><option>元数据有多少</option><option>濒危元数据有多少</option><option>10GB 以内的濒危资源</option><option>过去七天濒危变化</option><option>TNS 服务发现</option></datalist>
@@ -91,6 +91,19 @@ if(liveReport){
  $('sample').textContent='采样于 '+time(new Date(x.updated*1000).toISOString())+' 北京时间 · '+(x.online&&Date.now()-x.updated*1000<180000?'客户端在线':'历史快照')+' · 额度为本机预留，下载和上传分开统计。'
 }
 const offline=location.protocol==='file:',stale=Date.now()-Date.parse(s.scrape_time)>10800000;
+const pubDict={
+ 'zh-CN':{h1:'馆藏资源健康概览',sub:'公共知识保存观察站　 /　 SAVE ANNA',lib:'图书馆 & 新闻组',desk:'桌面工作台',exp:'SaveAnna 区块浏览器',opds:'OPDS 1.2 目录',q:'搜索资源包名称或来源'},
+ 'zh-TW':{h1:'館藏資源健康概覽',sub:'公共知識保存觀察站　 /　 SAVE ANNA',lib:'圖書館 & 新聞群組',desk:'桌面工作台',exp:'SaveAnna 區塊瀏覽器',opds:'OPDS 1.2 目錄',q:'搜尋資源包名稱或來源'},
+ 'en':{h1:'Archive Preservation Health Overview',sub:'PUBLIC KNOWLEDGE OBSERVATORY  /  SAVE ANNA',lib:'Library & Newsgroups',desk:'Desktop Workbench',exp:'SaveAnna Explorer',opds:'OPDS 1.2 Catalog',q:'Search package name or source...'},
+ 'ja':{h1:'蔵書アーカイブ健全性概要',sub:'公共知識保存観測所　 /　 SAVE ANNA',lib:'図書館 & ニュース',desk:'ワークベンチ',exp:'ブロックエクスプローラー',opds:'OPDS 1.2 目録',q:'パッケージ名または出典を検索...'}
+};
+function applyPubLang(l){
+ const t=pubDict[l]||pubDict['zh-CN'];document.documentElement.lang=l;
+ $('heroH1').textContent=t.h1;$('heroSub').textContent=t.sub;$('navLib').textContent=t.lib;$('navDesk').textContent=t.desk;$('navExp').textContent=t.exp;$('navOpds').textContent=t.opds;$('q').placeholder=t.q;
+ try{localStorage.setItem('zc_lang',l)}catch{}
+}
+$('pubLang').onchange=()=>applyPubLang($('pubLang').value);
+try{const sl=localStorage.getItem('zc_lang');if(sl&&pubDict[sl]){$('pubLang').value=sl;applyPubLang(sl)}}catch{}
 $('portable').hidden=!offline;
 $('status').textContent=(offline?'数据快照':stale?'数据已超过 3 小时，刷新页面检查':'来源更新')+' · '+time(s.scrape_time);
 if(stale)$('status').className='warn';

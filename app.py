@@ -1,5 +1,5 @@
 import contribution, bt_policy, attest, swarmholler, elephant, explorer, preservation, platform_compat
-import privacy, governance, chain_node, ziokt_instance, migrator
+import privacy, governance, chain_node, ziokt_instance, migrator, i18n, reader_hub
 import datetime as dt, json, sys, os, shutil, time, urllib.request, math
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
@@ -253,6 +253,20 @@ class Server(BaseHTTPRequestHandler):
                 return self.reply(preservation.verify_bagit_zip(self.rfile.read(n)))
             if action == "elephant-put" and mime == "application/octet-stream":
                 return self.reply(elephant.put_shard(root, self.rfile.read(n)))
+            if action == "reader-raw" and mime == "application/json":
+                d_raw = json.loads(self.rfile.read(n))
+                row = lib.one("select title, size from books where id=?", d_raw["id"])
+                with lib.checked(d_raw["id"]) as source:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/pdf")
+                    self.send_header("Content-Length", str(row["size"]))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("X-Frame-Options", "SAMEORIGIN")
+                    self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'")
+                    self.end_headers()
+                    shutil.copyfileobj(source, self.wfile, 1048576)
+                return
             if mime != "application/json":
                 raise PermissionError
             d = json.loads(self.rfile.read(n))
@@ -344,6 +358,70 @@ class Server(BaseHTTPRequestHandler):
                 if not d:
                     return self.reply(privacy.status(root))
                 return self.reply(privacy.save(d, data_dir=root))
+            if action == "i18n":
+                if not d or "locale" not in d:
+                    return self.reply(i18n.bundle(root))
+                return self.reply(i18n.save_locale(root, d["locale"]))
+            if action == "reader":
+                op = d.get("op", "books")
+                if op == "books":
+                    return self.reply(reader_hub.list_books(lib, query=d.get("q", ""), locale=d.get("locale", "")))
+                if op == "manifest":
+                    return self.reply(reader_hub.read_manifest(lib, d["id"], offset=int(d.get("offset", 0)), limit=int(d.get("limit", 128))))
+                if op == "chapter":
+                    return self.reply(reader_hub.read_chapter(lib, d["id"], chapter=int(d.get("chapter", 0)), offset=int(d.get("offset", 0)), limit=int(d.get("limit", 12000)), fragment=d.get("fragment", "")))
+                if op == "cover":
+                    return self.reply(reader_hub.read_cover(lib, d["id"]))
+                if op == "progress":
+                    return self.reply(reader_hub.save_progress(lib, d["id"], chapter=int(d.get("chapter", 0)), offset=int(d.get("offset", 0)), total_chapters=int(d.get("total_chapters", 1))))
+                if op == "annotations":
+                    return self.reply(reader_hub.list_annotations(lib, d["id"]))
+                if op == "bookmark_save":
+                    return self.reply(reader_hub.save_bookmark(lib, d["id"], chapter=int(d.get("chapter", 0)), offset=int(d.get("offset", 0)), label=d.get("label", ""), quote=d.get("quote", ""), item_id=d.get("item_id", ""), revision=int(d.get("revision", 0))))
+                if op == "note_save":
+                    return self.reply(reader_hub.save_note(lib, d["id"], d["text"], chapter=int(d.get("chapter", 0)), offset=int(d.get("offset", 0)), quote=d.get("quote", ""), item_id=d.get("item_id", ""), revision=int(d.get("revision", 0))))
+                if op == "annotation_delete":
+                    return self.reply(reader_hub.delete_annotation(lib, d["kind"], d["item_id"], revision=d.get("revision")))
+                if op == "collections":
+                    return self.reply(reader_hub.list_collections(lib))
+                if op == "collection_manage":
+                    return self.reply(reader_hub.manage_collection(lib, d["action"], collection_id=d.get("collection_id", ""), name=d.get("name", ""), book_id=d.get("book_id", ""), revision=d.get("revision")))
+                if op == "localize_book":
+                    return self.reply(reader_hub.set_book_localized_metadata(lib, d["id"], d["localized_metadata"], primary_language=d.get("language", "")))
+                raise ValueError("unsupported reader op")
+            if action == "news":
+                op = d.get("op", "groups")
+                if op == "groups":
+                    return self.reply(reader_hub.list_groups(lib))
+                if op == "create_group":
+                    return self.reply(reader_hub.create_group(lib, d["name"], description=d.get("description", ""), posting=d.get("posting", "members")))
+                if op == "articles":
+                    return self.reply(reader_hub.list_articles(lib, d["group"], low=int(d.get("low", 1)), limit=int(d.get("limit", 100))))
+                if op == "article":
+                    return self.reply(reader_hub.get_article(lib, d["id"], mark_read=bool(d.get("mark_read", True))))
+                if op == "post":
+                    return self.reply(reader_hub.post_article(lib, d["groups"], d["subject"], d["body"], sender=d.get("sender", ""), references=d.get("references"), attach_book_ids=d.get("attach_book_ids")))
+                if op == "mark_read":
+                    return self.reply(reader_hub.mark_article_read(lib, d["id"], is_read=bool(d.get("is_read", True))))
+                if op == "search":
+                    return self.reply(reader_hub.search_articles(lib, d.get("q", ""), limit=int(d.get("limit", 50))))
+                if op == "nntp_start":
+                    return self.reply(reader_hub.start_nntp_server(lib, host="127.0.0.1", port=int(d.get("port", 8119))))
+                if op == "nntp_stop":
+                    reader_hub.stop_nntp_server()
+                    return self.reply(reader_hub.nntp_status())
+                raise ValueError("unsupported news op")
+            if action == "feeds":
+                op = d.get("op", "directory")
+                if op == "directory":
+                    return self.reply(reader_hub.feed_directory(lib, f"http://127.0.0.1:{PORT}", root))
+                if op == "subscribe":
+                    return self.reply(reader_hub.subscribe_feed(root, d["url"], title=d.get("title", "")))
+                if op == "unsubscribe":
+                    return self.reply(reader_hub.unsubscribe_feed(root, d["id"]))
+                if op == "pull":
+                    return self.reply(reader_hub.pull_subscription(root, d["target"]))
+                raise ValueError("unsupported feeds op")
             if action == "governance":
                 op = d.get("op", "status")
                 if op == "status":
@@ -519,8 +597,12 @@ class Server(BaseHTTPRequestHandler):
         if BASE and self.path.startswith(BASE+"/"):self.path=self.path[len(BASE):]
         if self.path in ("/api/health","/health"):self.path="/health"
         clean_p = self.path.split("?")[0]
-        if remote and clean_p not in ("/","/health","/opds","/api/identity","/api/stats","/api/history","/api/catalog","/api/mesh","/api/contribution","/api/attestations","/api/bt-policy","/api/swarmholler","/api/platform","/api/privacy","/api/governance"):
+        if remote and clean_p not in ("/","/health","/opds","/api/identity","/api/stats","/api/history","/api/catalog","/api/mesh","/api/contribution","/api/attestations","/api/bt-policy","/api/swarmholler","/api/platform","/api/privacy","/api/governance","/api/i18n"):
             return self.send_error(404)
+        if clean_p == "/api/i18n":
+            from urllib.parse import urlsplit, parse_qs
+            qs = parse_qs(urlsplit(self.path).query)
+            return self.reply(i18n.bundle(None if remote else root, locale=qs.get("lang", [""])[0], accept_language=self.headers.get("Accept-Language", "")))
         if self.path=="/api/platform":return self.reply(platform_compat.capabilities(Path(__file__).resolve().parent))
         if self.path=="/api/privacy":
             st = privacy.status(root)
@@ -609,6 +691,77 @@ class Server(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if clean_p in ("/library", "/library/"):
+            data = Path(__file__).with_name("library.html").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if clean_p == "/api/feeds":
+            base_url = f"http://{self.headers.get('Host', f'127.0.0.1:{PORT}')}"
+            return self.reply(reader_hub.feed_directory(lib, base_url, root))
+        if clean_p == "/api/news/groups":
+            return self.reply(reader_hub.list_groups(lib))
+        if clean_p == "/api/news/articles":
+            from urllib.parse import urlsplit, parse_qs
+            qs = parse_qs(urlsplit(self.path).query)
+            grp = qs.get("group", ["saveanna.general"])[0]
+            try:
+                return self.reply(reader_hub.list_articles(lib, grp, low=int(qs.get("low", ["1"])[0]), limit=int(qs.get("limit", ["100"])[0])))
+            except (ValueError, PermissionError) as exc:
+                return self.reply({"error": str(exc)}, 400)
+        if clean_p == "/api/news/article":
+            from urllib.parse import urlsplit, parse_qs
+            qs = parse_qs(urlsplit(self.path).query)
+            try:
+                return self.reply(reader_hub.get_article(lib, qs.get("id", [""])[0], mark_read=False))
+            except (ValueError, PermissionError) as exc:
+                return self.reply({"error": str(exc)}, 404)
+        if clean_p == "/feeds/subscriptions.opml":
+            base_url = f"http://{self.headers.get('Host', f'127.0.0.1:{PORT}')}"
+            body = reader_hub.render_opml(lib, base_url)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/x-opml; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if clean_p.startswith("/feeds/") and "." in clean_p[7:]:
+            from urllib.parse import urlsplit, parse_qs
+            name_part = clean_p[7:]
+            src_name, fmt_name = name_part.rsplit(".", 1)
+            if src_name in ("all", "library", "netnews") and fmt_name in ("atom", "rss", "json"):
+                try:
+                    qs = parse_qs(urlsplit(self.path).query)
+                    base_url = f"http://{self.headers.get('Host', f'127.0.0.1:{PORT}')}/library"
+                    body, ctype, etag = reader_hub.render_feed(
+                        lib,
+                        base_url,
+                        source=src_name,
+                        fmt=fmt_name,
+                        group=qs.get("group", [""])[0],
+                        limit=int(qs.get("limit", ["30"])[0]),
+                        offset=int(qs.get("offset", ["0"])[0]),
+                    )
+                    if self.headers.get("If-None-Match") == etag:
+                        self.send_response(304)
+                        self.end_headers()
+                        return
+                    self.send_response(200)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("ETag", etag)
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                except (ValueError, PermissionError) as exc:
+                    return self.reply({"error": str(exc)}, 400)
         if self.path=="/api/contribution":return self.reply(contribution.stats(lib.dir) or {"online":False})
         if self.path=="/api/identity":return self.reply(instance)
         if self.path=="/api/components":return self.reply(identity.components(lib,root))
@@ -695,7 +848,7 @@ def refresh():
     import threading,subprocess,time
     while True:
         time.sleep(3600)
-        try:subprocess.run([sys.executable,str(Path(__file__).with_name("app.py")),"sync"],check=True)
+        try:subprocess.run([sys.executable,str(Path(__file__).with_name("app.py")),"sync"],check=True,timeout=120)
         except Exception as e:print("sync failed",type(e).__name__,flush=True)
 
 def start():
@@ -705,6 +858,13 @@ def start():
     platform_compat.set_private_umask()
     lib=library.Library(root)
     instance=identity.bind(lib,HOSTED)
+    try:
+        reader_hub.sync_books(lib)
+        reader_hub.ensure_default_groups(lib)
+        if os.getenv("ZC_NNTP_PORT"):
+            reader_hub.start_nntp_server(lib, "127.0.0.1", int(os.environ["ZC_NNTP_PORT"]))
+    except Exception:
+        pass
     try:
         pfile = bt_policy.policy_path(root)
         if not pfile.exists():
@@ -726,7 +886,7 @@ if __name__ == "__main__":
             url,
             data_dir=root,
             headers={
-                "User-Agent": "Ziokt-Library/1.2",
+                "User-Agent": "Ziokt-Library/1.3",
                 "Accept": "application/json",
             },
             timeout=30,

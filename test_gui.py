@@ -19,7 +19,7 @@ class GuiSuiteTests(unittest.TestCase):
     def test_gui_modules_compile_cleanly(self):
         here = Path(__file__).resolve().parent
         with tempfile.TemporaryDirectory() as td:
-            for name in ('gui_core.py', 'gui_qt.py', 'gui_tk.py', 'gui.py'):
+            for name in ('gui_core.py', 'gui_qt.py', 'gui_tk.py', 'gui.py', 'cli.py', 'i18n.py', 'reader_hub.py'):
                 src = here / name
                 self.assertTrue(src.is_file(), f'missing {name}')
                 py_compile.compile(str(src), cfile=str(Path(td) / (name + 'c')), doraise=True)
@@ -117,17 +117,16 @@ class GuiSuiteTests(unittest.TestCase):
     def test_desktop_html_is_offline_and_version_synced(self):
         here = Path(__file__).resolve().parent
         html = (here / 'desktop.html').read_text(encoding='utf-8')
-        self.assertEqual(identity.VERSION, '1.2.0')
-        self.assertNotIn('cdn.jsdelivr', html)
-        self.assertNotIn('unpkg.com', html)
-        self.assertNotIn('cdnjs.cloudflare', html)
-        self.assertIn('/api/swarmholler', html)
-        self.assertIn('/api/bt-policy', html)
-        self.assertIn('/api/elephant', html)
-        self.assertIn('/api/privacy', html)
-        self.assertIn('/api/governance', html)
-        self.assertIn('/api/migrate', html)
-        self.assertIn('/api/bagit', html)
+        lib_html = (here / 'library.html').read_text(encoding='utf-8')
+        self.assertEqual(identity.VERSION, '1.3.0')
+        for doc in (html, lib_html):
+            self.assertNotIn('cdn.jsdelivr', doc)
+            self.assertNotIn('unpkg.com', doc)
+            self.assertNotIn('cdnjs.cloudflare', doc)
+        for ep in ('/api/swarmholler', '/api/bt-policy', '/api/elephant', '/api/privacy', '/api/governance', '/api/migrate', '/api/bagit', '/api/reader', '/api/news', '/api/i18n'):
+            self.assertIn(ep, html)
+        for ep in ('/api/reader', '/api/news', '/api/feeds', '/api/i18n', '/feeds/all.atom', '/feeds/subscriptions.opml'):
+            self.assertIn(ep, lib_html)
 
 
 if __name__ == '__main__':

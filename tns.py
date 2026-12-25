@@ -80,13 +80,14 @@ def discover():
                             peers=[other],
                         ),
                     )
-                )
+                ),
+                encoding="utf-8",
             )
-    target = next(iter(json.loads(paths[1].read_text())["peers"].values()))
+    target = next(iter(json.loads(paths[1].read_text(encoding="utf-8"))["peers"].values()))
     name = "zhicang.etp"
     descriptor = dict(
         service="zhicang",
-        version="1.2.0",
+        version="1.3.0",
         endpoint="http://127.0.0.1:"+os.getenv("ZIOKT_HOSTED_PORT",os.getenv("ZC_PORT","8791")),
         issued=int(time.time()),
     )
@@ -128,7 +129,8 @@ def discover():
                         scope="loopback",
                         verified=True,
                     )
-                )
+                ),
+                encoding="utf-8",
             )
             out.replace(home / "discovery.json")
             print("ETP peer resolved", name)

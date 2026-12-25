@@ -1,0 +1,675 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知藏 · Ziokt Library, Reader & Netnews</title>
+<link rel="alternate" type="application/atom+xml" title="Ziokt Unified Atom" href="/feeds/all.atom">
+<link rel="alternate" type="application/rss+xml" title="Ziokt Unified RSS 2.0" href="/feeds/all.rss">
+<link rel="alternate" type="application/feed+json" title="Ziokt JSON Feed 1.1" href="/feeds/all.json">
+<style>
+:root{--bg:#f5f4ee;--panel:#ffffff;--bar:#ecefe9;--border:#d3ddd6;--fg:#17322e;--muted:#5c726c;--accent:#156653;--hover:#e7f3ee;--sel:#d6ebe2;--paper:#fbfaf4;--paper-fg:#1d2b28}
+[data-theme="dark"]{--bg:#131a18;--panel:#1b2421;--bar:#17201d;--border:#2d3e39;--fg:#e3ede9;--muted:#93aba4;--accent:#25987b;--hover:#233530;--sel:#1e463b;--paper:#18211e;--paper-fg:#dce7e2}
+[data-paper="sepia"]{--paper:#f4ecd8;--paper-fg:#3a2e21}
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums}
+body{display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:8px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap}
+header b{font:700 17px serif;color:var(--accent);margin-right:4px}
+.sp{flex:1}
+button,input,select,textarea{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:5px 10px}
+button{cursor:pointer}button:hover:not(:disabled){background:var(--hover);border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+.primary{background:var(--accent);color:#fff;border-color:var(--accent)}.primary:hover:not(:disabled){background:var(--accent);opacity:.92}
+.navtab{font-weight:600;padding:6px 13px}.navtab.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.view{flex:1;display:none;min-height:0;overflow:hidden}.view.active{display:flex}
+.col{display:flex;flex-direction:column;min-height:0;background:var(--panel)}
+.b-right{border-right:1px solid var(--border)}.b-left{border-left:1px solid var(--border)}
+.phead{padding:8px 12px;background:var(--bar);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-weight:600}
+.scroll{flex:1;overflow:auto;padding:10px}
+.bookcard{padding:9px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:8px;cursor:pointer;transition:background .12s}
+.bookcard:hover{background:var(--hover)}.bookcard.active{background:var(--sel);border-color:var(--accent)}
+.badge{display:inline-block;padding:1px 7px;border-radius:99px;font-size:11px;font-weight:600;background:var(--bar);border:1px solid var(--border);margin-right:5px}
+.reader-stage{flex:1;overflow:auto;background:var(--paper);color:var(--paper-fg);padding:26px min(6%,54px)}
+.reader-text{max-width:760px;margin:0 auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85;font-family:Georgia,"Noto Serif SC","Songti SC",serif}
+.comic-box{display:flex;flex-direction:column;align-items:center;gap:10px}
+.comic-box img{max-width:100%;max-height:76vh;border-radius:6px;box-shadow:0 4px 18px rgba(0,0,0,.18)}
+.pdf-frame{width:100%;height:58vh;border:1px solid var(--border);border-radius:8px;background:#fff;margin-bottom:14px}
+.item-row{padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer}
+.item-row:hover{background:var(--hover)}.item-row.active{background:var(--sel)}
+.unread{font-weight:700}.unread::before{content:"● ";color:var(--accent)}
+.card{border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:8px;background:var(--bg)}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:5px 0}
+small{color:var(--muted);font-size:12px}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:13.5px/1.65 system-ui,sans-serif}
+#toast{color:var(--accent);font-weight:600;font-size:13px}
+@media(max-width:900px){.view.active{flex-direction:column;overflow:auto}.b-right,.b-left{border:0;border-bottom:1px solid var(--border)}}
+</style>
+<body>
+<header>
+  <b>◩ <span data-i18n="app.library_title">知藏 · Ziokt 图书馆与新闻组</span> <small>1.3</small></b>
+  <button class="navtab active" id="tabLibrary" data-i18n="reader.bookshelf">馆藏书架 & 阅读器</button>
+  <button class="navtab" id="tabNews" data-i18n="news.groups">讨论新闻组 (Netnews)</button>
+  <button class="navtab" id="tabFeeds" data-i18n="nav.feeds">RSS / Atom 订阅</button>
+  <a href="/desktop"><button type="button" data-i18n="nav.desktop">桌面工作台</button></a>
+  <a href="/explorer"><button type="button" data-i18n="nav.explorer">区块浏览器</button></a>
+  <a href="/"><button type="button" data-i18n="nav.home">观察站首页</button></a>
+  <span class="sp"></span>
+  <span id="toast" role="status"></span>
+  <input id="adminKey" type="password" placeholder="admin.key" style="width:145px">
+  <select id="langSel" aria-label="Language">
+    <option value="zh-CN">简体中文</option>
+    <option value="zh-TW">繁體中文</option>
+    <option value="en">English</option>
+    <option value="ja">日本語</option>
+  </select>
+  <button id="btnTheme" data-i18n="btn.theme">深色 / 浅色</button>
+</header>
+
+<!-- VIEW 1: ZIOKT LIBRARY & MULTI-FORMAT READER (EPUB / PDF / CBZ / MD / HTML / TXT) -->
+<section class="view active" id="viewLibrary">
+  <aside class="col b-right" style="width:300px;min-width:250px">
+    <div class="phead">
+      <span data-i18n="reader.bookshelf">馆藏书架</span>
+      <label class="primary" style="padding:3px 9px;border-radius:6px;cursor:pointer;font-size:12px">
+        + <span data-i18n="btn.import">导入馆藏</span>
+        <input id="fileImport" type="file" accept=".epub,.pdf,.cbz,.md,.txt,.html,.zip" hidden>
+      </label>
+    </div>
+    <div class="row" style="padding:6px 8px;border-bottom:1px solid var(--border);margin:0">
+      <input id="bookQuery" placeholder="EPUB / PDF / CBZ / Title..." style="flex:1;min-width:110px">
+      <select id="colFilter" style="max-width:115px"><option value="">全部藏书夹</option></select>
+      <button id="btnReloadBooks" class="primary" data-i18n="btn.refresh">刷新</button>
+    </div>
+    <div id="coverPreview" style="padding:8px 10px;border-bottom:1px solid var(--border);display:none;text-align:center"></div>
+    <div class="scroll" id="booksList"></div>
+  </aside>
+
+  <main class="col" style="flex:1;min-width:0">
+    <div class="phead">
+      <div class="row" style="margin:0">
+        <strong id="readerBookTitle" data-i18n="reader.empty">从书架选择 EPUB / PDF / 漫画 CBZ / Markdown / TXT 开始阅读</strong>
+        <span id="readerFormatBadge" class="badge" hidden></span>
+      </div>
+      <div class="row" style="margin:0">
+        <button id="btnPrev" disabled data-i18n="btn.prev">← 上一章/页</button>
+        <select id="chapterSel" disabled style="max-width:220px"></select>
+        <button id="btnNext" disabled data-i18n="btn.next">下一章/页 →</button>
+        <button id="btnFontMinus" title="A-">A-</button>
+        <button id="btnFontPlus" title="A+">A+</button>
+        <select id="paperSel" title="Paper"><option value="light">纸白</option><option value="sepia">羊皮纸</option></select>
+        <button id="btnQuickBookmark" disabled data-i18n="btn.add_bookmark">★ 书签</button>
+      </div>
+    </div>
+    <div class="reader-stage" id="readerStage">
+      <div id="pdfEmbedWrap" hidden></div>
+      <div id="comicWrap" class="comic-box" hidden></div>
+      <div id="readerText" class="reader-text" style="font-size:17px"></div>
+      <div class="row" id="chunkPager" style="justify-content:center;margin-top:18px" hidden>
+        <button id="btnMoreText" class="primary">继续阅读本章下一段 ↓</button>
+      </div>
+    </div>
+  </main>
+
+  <aside class="col b-left" style="width:295px;min-width:240px">
+    <div class="phead"><span data-i18n="reader.bookmarks">加密书签</span> & <span data-i18n="reader.notes">加密读书笔记</span></div>
+    <div class="scroll">
+      <div class="card">
+        <strong data-i18n="reader.collections">藏书夹 (Collections)</strong>
+        <div class="row">
+          <input id="newColName" placeholder="如：濒危史料 / 漫画精选" style="flex:1;min-width:90px">
+          <button id="btnCreateCol" data-i18n="btn.new_collection">新建</button>
+        </div>
+        <div class="row">
+          <select id="assignColSel" style="flex:1"><option value="">选择藏书夹...</option></select>
+          <button id="btnAssignCol" data-i18n="btn.add_to_collection">加入</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <strong data-i18n="reader.bookmarks">加密书签 (AES-GCM)</strong>
+        <div class="row">
+          <input id="bmLabel" placeholder="书签备注..." style="flex:1">
+          <button id="btnSaveBm" class="primary" data-i18n="btn.add_bookmark">添加书签</button>
+        </div>
+        <div id="bmList"></div>
+      </div>
+
+      <div class="card">
+        <strong data-i18n="reader.notes">加密读书笔记 (AES-GCM)</strong>
+        <textarea id="noteText" rows="3" placeholder="记录本章读书笔记或校勘摘要（使用独立派生密钥本地加密）..." style="width:100%;margin-top:6px"></textarea>
+        <div class="row" style="justify-content:flex-end">
+          <button id="btnSaveNote" class="primary" data-i18n="btn.add_note">保存笔记</button>
+        </div>
+        <div id="notesList"></div>
+      </div>
+    </div>
+  </aside>
+</section>
+
+<!-- VIEW 2: ZIOKT NETNEWS DISCUSSION SPACES (3-Pane Thunderbird/Usenet Layout) -->
+<section class="view" id="viewNews">
+  <aside class="col b-right" style="width:270px;min-width:220px">
+    <div class="phead">
+      <span data-i18n="news.groups">讨论新闻组</span>
+      <button id="btnReloadGroups" data-i18n="btn.refresh">刷新</button>
+    </div>
+    <div class="scroll" id="groupsList"></div>
+    <div style="padding:8px;border-top:1px solid var(--border)">
+      <div class="row"><input id="newGroupName" placeholder="saveanna.books" style="flex:1"><button id="btnCreateGroup" data-i18n="btn.new_group">新建</button></div>
+      <input id="newGroupDesc" placeholder="新闻组简介..." style="width:100%;margin-bottom:6px">
+      <div class="row" style="justify-content:space-between">
+        <small id="nntpInfo">RFC 3977 NNTP: 未启动</small>
+        <button id="btnToggleNntp" style="font-size:12px">启动本机 NNTP</button>
+      </div>
+    </div>
+  </aside>
+
+  <section class="col b-right" style="width:360px;min-width:260px">
+    <div class="phead">
+      <span id="curGroupTitle" data-i18n="news.threads">主题线索</span>
+      <a id="curGroupAtom" href="/feeds/netnews.atom" target="_blank" style="font-size:12px">Atom ↗</a>
+    </div>
+    <div class="row" style="padding:6px 8px;border-bottom:1px solid var(--border);margin:0">
+      <input id="newsSearchQ" placeholder="搜索讨论全文..." style="flex:1">
+      <button id="btnSearchNews" data-i18n="btn.search">检索</button>
+    </div>
+    <div class="scroll" id="articlesList"></div>
+  </section>
+
+  <main class="col" style="flex:1;min-width:0">
+    <div class="phead">
+      <span id="artSubject">选择讨论文章查看详情</span>
+      <button id="btnReplyArt" disabled data-i18n="btn.reply">回复此帖</button>
+    </div>
+    <div class="scroll" style="border-bottom:1px solid var(--border)">
+      <small id="artMeta"></small>
+      <pre id="artBody" style="margin-top:10px"></pre>
+      <div id="artAttachments" class="row" style="margin-top:10px"></div>
+    </div>
+    <div style="padding:10px 12px;background:var(--bar)">
+      <div class="row">
+        <strong data-i18n="news.compose">撰写 / 回复讨论</strong>
+        <span id="replyBadge" class="badge" hidden></span>
+        <button id="btnCancelReply" hidden style="font-size:12px">取消回复</button>
+      </div>
+      <div class="row">
+        <input id="postSubject" placeholder="讨论主题..." style="flex:2">
+        <input id="postSender" value="volunteer@saveanna.ziokt" placeholder="署名" style="flex:1">
+      </div>
+      <textarea id="postBody" rows="4" placeholder="输入讨论内容、濒危资源线索或馆藏校勘意见..." style="width:100%"></textarea>
+      <div class="row" style="justify-content:space-between">
+        <select id="postAttachBook" style="max-width:260px"><option value="">可选：附带本机馆藏对象引用...</option></select>
+        <button id="btnSendPost" class="primary" data-i18n="btn.post_article">发布文章</button>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- VIEW 3: NATIVE ATOM / RSS / JSON FEED / OPML & ANONYMOUS EXTERNAL FEED READER -->
+<section class="view" id="viewFeeds">
+  <aside class="col b-right" style="width:370px;min-width:280px">
+    <div class="phead"><span data-i18n="feeds.native">本机原生 Atom / RSS / JSON / OPML</span></div>
+    <div class="scroll">
+      <div class="card">
+        <strong>全站聚合与 OPML 2.0 导出</strong>
+        <div class="row" style="margin-top:6px">
+          <a href="/feeds/all.atom" target="_blank"><span class="badge">Atom 1.0</span></a>
+          <a href="/feeds/all.rss" target="_blank"><span class="badge">RSS 2.0</span></a>
+          <a href="/feeds/all.json" target="_blank"><span class="badge">JSON Feed 1.1</span></a>
+          <a href="/feeds/subscriptions.opml" target="_blank"><span class="badge">OPML 2.0</span></a>
+          <a href="/opds" target="_blank"><span class="badge">OPDS 1.2</span></a>
+        </div>
+        <div class="row">
+          <a href="/feeds/library.atom" target="_blank">仅馆藏更新 (Atom)</a> ·
+          <a href="/feeds/netnews.atom" target="_blank">仅新闻组 (Atom)</a>
+        </div>
+      </div>
+      <div class="card">
+        <strong>按新闻组独立订阅</strong>
+        <div id="groupFeedsBox" style="margin-top:6px"></div>
+      </div>
+      <div class="card">
+        <strong data-i18n="feeds.external">外部 RSS / Atom 匿名订阅阅读器</strong>
+        <small style="display:block;margin:4px 0">外连自动经 Tor / I2P / SOCKS5 防溯源路由拉取，严禁外部实体注入</small>
+        <div class="row">
+          <input id="subFeedUrl" placeholder="https://.../feed.xml 或本机 /feeds/all.atom" style="flex:1">
+        </div>
+        <div class="row">
+          <input id="subFeedTitle" placeholder="订阅源名称（可选）" style="flex:1">
+          <button id="btnSubFeed" class="primary" data-i18n="btn.subscribe">添加订阅</button>
+        </div>
+        <div id="extSubsList" style="margin-top:8px"></div>
+      </div>
+    </div>
+  </aside>
+  <main class="col" style="flex:1;min-width:0">
+    <div class="phead">
+      <span id="feedPreviewTitle">订阅源条目阅读预览</span>
+      <button id="btnPreviewLocalAtom" data-i18n="btn.pull_feed">预览本机聚合 Atom</button>
+    </div>
+    <div class="scroll" id="feedItemsBox"></div>
+  </main>
+</section>
+
+<script>
+const $=id=>document.getElementById(id)
+let curLang=localStorage.getItem('zc_lang')||new URLSearchParams(location.search).get('lang')||'zh-CN'
+let i18nMap={}, books=[], collections=[], curBook=null, curManifest=null, curChapter=0, curNextOffset=null, fontPx=17
+let curGroup='saveanna.general', curArticles=[], curArticle=null, replyTarget=null, pdfBlobUrl=null
+
+if(localStorage.getItem('zc_key'))$('adminKey').value=localStorage.getItem('zc_key')
+$('adminKey').onchange=()=>localStorage.setItem('zc_key',$('adminKey').value.trim())
+
+const toast=msg=>{$('toast').textContent=msg;setTimeout(()=>{if($('toast').textContent===msg)$('toast').textContent=''},4000)}
+const tr=k=>i18nMap[k]||k
+const fmtBytes=n=>{let v=Number(n||0);for(const u of ['B','KiB','MiB','GiB']){if(v<1024||u==='GiB')return u==='B'?Math.round(v)+' B':v.toFixed(2)+' '+u;v/=1024}}
+
+async function apiGet(u){const r=await fetch(u);const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);return d}
+async function apiPost(u,body,auth=true){
+ const h={'Content-Type':'application/json'}
+ if(auth){
+  const k=$('adminKey').value.trim()
+  if(!k)throw Error('请先在右上角填入本机 admin.key / Enter admin.key first')
+  h['Authorization']='Bearer '+k
+ }
+ const r=await fetch(u,{method:'POST',headers:h,body:JSON.stringify(body)})
+ const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);return d
+}
+
+async function loadI18n(lang){
+ try{
+  const bundle=await apiGet('/api/i18n?lang='+encodeURIComponent(lang))
+  curLang=bundle.current;$('langSel').value=curLang;localStorage.setItem('zc_lang',curLang)
+  document.documentElement.lang=curLang
+  i18nMap=bundle.messages||{}
+  document.querySelectorAll('[data-i18n]').forEach(el=>{const k=el.dataset.i18n;if(i18nMap[k])el.textContent=i18nMap[k]})
+ }catch(e){toast(e.message)}
+}
+
+function switchTab(which){
+ for(const [btn,view] of [['tabLibrary','viewLibrary'],['tabNews','viewNews'],['tabFeeds','viewFeeds']]){
+  $(btn).classList.toggle('active',btn===which)
+  $(view).classList.toggle('active',btn===which)
+ }
+}
+$('tabLibrary').onclick=()=>switchTab('tabLibrary')
+$('tabNews').onclick=()=>{switchTab('tabNews');loadGroups()}
+$('tabFeeds').onclick=()=>{switchTab('tabFeeds');loadFeedsDirectory()}
+
+$('btnTheme').onclick=()=>{document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'':'dark'}
+$('paperSel').onchange=()=>{document.documentElement.dataset.paper=$('paperSel').value==='sepia'?'sepia':''}
+$('langSel').onchange=async()=>{await loadI18n($('langSel').value);if($('adminKey').value.trim()){apiPost('/api/i18n',{locale:curLang},true).catch(()=>{});loadBooks()}}
+$('btnFontMinus').onclick=()=>{fontPx=Math.max(13,fontPx-2);$('readerText').style.fontSize=fontPx+'px'}
+$('btnFontPlus').onclick=()=>{fontPx=Math.min(30,fontPx+2);$('readerText').style.fontSize=fontPx+'px'}
+
+// ---- Library & Multi-Format Reader ----
+async function loadBooks(){
+ if(!$('adminKey').value.trim()){
+  $('booksList').innerHTML='<small>请在右上角输入本机 <code>private/admin.key</code> 以解锁馆藏书架与加密阅读笔记。</small>'
+  return
+ }
+ try{
+  const res=await apiPost('/api/reader',{op:'books',q:$('bookQuery').value.trim(),locale:curLang},true)
+  books=res.books||[];collections=res.collections||[]
+  renderCollectionsSelects()
+  renderBookshelf()
+  const attachSel=$('postAttachBook');attachSel.innerHTML='<option value="">可选：附带本机馆藏对象引用...</option>'
+  for(const b of books)attachSel.add(new Option(`${b.display_title||b.title} (${b.format_label})`,b.id))
+ }catch(e){toast(e.message)}
+}
+
+function renderCollectionsSelects(){
+ const cf=$('colFilter'),af=$('assignColSel'),prev=cf.value
+ cf.innerHTML='<option value="">全部藏书夹</option>'
+ af.innerHTML='<option value="">选择藏书夹...</option>'
+ for(const c of collections){
+  cf.add(new Option(`${c.name} (${c.book_ids.length})`,c.id))
+  af.add(new Option(c.name,c.id))
+ }
+ cf.value=prev
+}
+
+function renderBookshelf(){
+ const box=$('booksList');box.replaceChildren()
+ const cid=$('colFilter').value
+ const allowed=cid?new Set((collections.find(c=>c.id===cid)?.book_ids)||[]):null
+ for(const b of books){
+  if(allowed&&!allowed.has(b.id))continue
+  const card=document.createElement('div')
+  card.className='bookcard'+(curBook?.id===b.id?' active':'')
+  const pct=b.progress?.percent?` · ${b.progress.percent}%`:''
+  const ann=(b.bookmark_count||b.note_count)?` · ★${b.bookmark_count} ✎${b.note_count}`:''
+  card.innerHTML=`<div><span class="badge">${b.format_label}</span><strong></strong></div><small>${fmtBytes(b.size)}${pct}${ann}</small>`
+  card.querySelector('strong').textContent=b.display_title||b.title
+  card.onclick=()=>openBook(b.id)
+  box.append(card)
+ }
+}
+
+async function openBook(bookId,targetChapter=null,targetOffset=0){
+ try{
+  const m=await apiPost('/api/reader',{op:'manifest',id:bookId},true)
+  curBook=books.find(x=>x.id===bookId)||{id:bookId,title:m.title}
+  curManifest=m
+  $('readerBookTitle').textContent=curBook.display_title||m.title
+  $('readerFormatBadge').hidden=false
+  $('readerFormatBadge').textContent=m.format_label+(m.pdf_engine?` (${m.pdf_engine})`:'')
+  const sel=$('chapterSel');sel.replaceChildren();sel.disabled=false
+  for(const ch of (m.chapters||[]))sel.add(new Option(ch.title||(`#${ch.index+1}`),ch.index))
+  $('btnQuickBookmark').disabled=false
+  renderBookshelf()
+  // Load cover if available
+  apiPost('/api/reader',{op:'cover',id:bookId},true).then(cov=>{
+   const cp=$('coverPreview')
+   if(cov.state==='available'&&cov.image_base64){
+    cp.style.display='block'
+    cp.innerHTML=`<img alt="cover" style="max-height:130px;border-radius:6px" src="data:${cov.mime};base64,${cov.image_base64}">`
+   }else{cp.style.display='none';cp.replaceChildren()}
+  }).catch(()=>{})
+  const startCh=targetChapter!=null?targetChapter:(m.progress?.chapter||0)
+  await loadChapter(Math.min(startCh,Math.max(0,(m.chapter_count||1)-1)),targetOffset,false)
+  await loadAnnotations()
+ }catch(e){toast(e.message)}
+}
+
+async function loadChapter(chIdx,offset=0,append=false){
+ if(!curManifest)return
+ const ch=await apiPost('/api/reader',{op:'chapter',id:curManifest.book_id,chapter:chIdx,offset,limit:12000},true)
+ curChapter=ch.chapter;curNextOffset=ch.next_offset
+ $('chapterSel').value=String(curChapter)
+ $('btnPrev').disabled=curChapter<=0
+ $('btnNext').disabled=curChapter>=(curManifest.chapter_count||1)-1
+
+ // Reset views
+ $('comicWrap').hidden=true;$('comicWrap').replaceChildren()
+ if(!append){$('pdfEmbedWrap').hidden=true;$('pdfEmbedWrap').replaceChildren();$('readerText').textContent=''}
+ if(pdfBlobUrl&&!append){URL.revokeObjectURL(pdfBlobUrl);pdfBlobUrl=null}
+
+ if(ch.kind==='comic'&&ch.image_base64){
+  $('comicWrap').hidden=false
+  const img=document.createElement('img')
+  img.src=`data:${ch.mime};base64,${ch.image_base64}`
+  img.alt=ch.title
+  const cap=document.createElement('small');cap.textContent=`${ch.title} (${ch.width}×${ch.height})`
+  $('comicWrap').append(img,cap)
+ }else if(ch.kind==='pdf'){
+  if(!append){
+   if(ch.image_base64){
+    $('comicWrap').hidden=false
+    const img=document.createElement('img');img.src=`data:${ch.mime};base64,${ch.image_base64}`;$('comicWrap').append(img)
+   }else if(ch.raw_pdf_available){
+    try{
+     const r=await fetch('/api/reader-raw',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+$('adminKey').value.trim()},body:JSON.stringify({id:curManifest.book_id})})
+     if(r.ok){
+      const blob=await r.blob();pdfBlobUrl=URL.createObjectURL(blob)
+      $('pdfEmbedWrap').hidden=false
+      const obj=document.createElement('iframe');obj.className='pdf-frame';obj.src=pdfBlobUrl+`#page=${curChapter+1}`
+      $('pdfEmbedWrap').append(obj)
+     }
+    }catch{}
+   }
+  }
+  $('readerText').textContent=append?($('readerText').textContent+ch.text):ch.text
+ }else{
+  $('readerText').textContent=append?($('readerText').textContent+ch.text):ch.text
+ }
+ $('chunkPager').hidden=curNextOffset==null
+ if(!append)$('readerStage').scrollTop=0
+ apiPost('/api/reader',{op:'progress',id:curManifest.book_id,chapter:curChapter,offset,total_chapters:curManifest.chapter_count||1},true).catch(()=>{})
+}
+
+$('chapterSel').onchange=()=>loadChapter(Number($('chapterSel').value),0,false)
+$('btnPrev').onclick=()=>{if(curChapter>0)loadChapter(curChapter-1,0,false)}
+$('btnNext').onclick=()=>{if(curManifest&&curChapter<curManifest.chapter_count-1)loadChapter(curChapter+1,0,false)}
+$('btnMoreText').onclick=()=>{if(curNextOffset!=null)loadChapter(curChapter,curNextOffset,true)}
+document.addEventListener('keydown',e=>{
+ if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return
+ if(!$('viewLibrary').classList.contains('active')||!curManifest)return
+ if(e.key==='ArrowLeft'&&!$('btnPrev').disabled)$('btnPrev').click()
+ if(e.key==='ArrowRight'&&!$('btnNext').disabled)$('btnNext').click()
+})
+
+async function loadAnnotations(){
+ if(!curManifest)return
+ const d=await apiPost('/api/reader',{op:'annotations',id:curManifest.book_id},true)
+ const bms=$('bmList');bms.replaceChildren()
+ for(const b of (d.bookmarks||[])){
+  const row=document.createElement('div');row.className='row';row.style.justifyContent='space-between'
+  const a=document.createElement('a');a.href='#';a.textContent=`★ ${b.label} (#${(b.anchor?.chapter||0)+1})`
+  a.onclick=e=>{e.preventDefault();loadChapter(b.anchor?.chapter||0,b.anchor?.offset||0,false)}
+  const del=document.createElement('button');del.textContent='×';del.style.padding='1px 6px'
+  del.onclick=async()=>{await apiPost('/api/reader',{op:'annotation_delete',kind:'bookmark',item_id:b.id,revision:b.revision},true);loadAnnotations();loadBooks()}
+  row.append(a,del);bms.append(row)
+ }
+ const nts=$('notesList');nts.replaceChildren()
+ for(const n of (d.notes||[])){
+  const box=document.createElement('div');box.style.borderTop='1px solid var(--border)';box.style.paddingTop='6px';box.style.marginTop='6px'
+  const top=document.createElement('div');top.className='row';top.style.justifyContent='space-between'
+  const jump=document.createElement('a');jump.href='#';jump.textContent=`#${(n.anchor?.chapter||0)+1}`
+  jump.onclick=e=>{e.preventDefault();loadChapter(n.anchor?.chapter||0,n.anchor?.offset||0,false)}
+  const del=document.createElement('button');del.textContent='×';del.style.padding='1px 6px'
+  del.onclick=async()=>{await apiPost('/api/reader',{op:'annotation_delete',kind:'note',item_id:n.id,revision:n.revision},true);loadAnnotations();loadBooks()}
+  top.append(jump,del)
+  const p=document.createElement('div');p.style.whiteSpace='pre-wrap';p.textContent=n.text
+  box.append(top,p);nts.append(box)
+ }
+}
+
+const addBm=async()=>{
+ if(!curManifest)return
+ try{
+  const sel=String(window.getSelection?.()||'').trim().slice(0,300)
+  await apiPost('/api/reader',{op:'bookmark_save',id:curManifest.book_id,chapter:curChapter,offset:0,label:$('bmLabel').value.trim(),quote:sel},true)
+  $('bmLabel').value='';toast('加密书签已保存');loadAnnotations();loadBooks()
+ }catch(e){toast(e.message)}
+}
+$('btnSaveBm').onclick=$('btnQuickBookmark').onclick=addBm
+$('btnSaveNote').onclick=async()=>{
+ if(!curManifest)return
+ const txt=$('noteText').value.trim();if(!txt)return toast('请输入笔记内容')
+ try{
+  const sel=String(window.getSelection?.()||'').trim().slice(0,400)
+  await apiPost('/api/reader',{op:'note_save',id:curManifest.book_id,text:txt,chapter:curChapter,offset:0,quote:sel},true)
+  $('noteText').value='';toast('加密读书笔记已保存');loadAnnotations();loadBooks()
+ }catch(e){toast(e.message)}
+}
+$('btnCreateCol').onclick=async()=>{
+ const name=$('newColName').value.trim();if(!name)return
+ try{await apiPost('/api/reader',{op:'collection_manage',action:'create',name},true);$('newColName').value='';toast('藏书夹已创建');loadBooks()}catch(e){toast(e.message)}
+}
+$('btnAssignCol').onclick=async()=>{
+ const cid=$('assignColSel').value;if(!cid||!curManifest)return toast('请先打开一本书并选择藏书夹')
+ try{await apiPost('/api/reader',{op:'collection_manage',action:'add',collection_id:cid,book_id:curManifest.book_id},true);toast('已加入藏书夹');loadBooks()}catch(e){toast(e.message)}
+}
+$('colFilter').onchange=renderBookshelf
+$('btnReloadBooks').onclick=loadBooks
+$('bookQuery').onkeydown=e=>{if(e.key==='Enter')loadBooks()}
+$('fileImport').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return
+ const k=$('adminKey').value.trim();if(!k)return toast('请先输入 admin.key')
+ try{
+  const meta=encodeURIComponent(JSON.stringify({title:f.name,license:'User-Authorized',source:'Ziokt Library Web',authorized:true}))
+  const r=await fetch('/api/upload',{method:'POST',headers:{'Content-Type':'application/octet-stream','Authorization':'Bearer '+k,'X-ZC-Meta':meta},body:f})
+  const d=await r.json();if(!r.ok)throw Error(d.error||'导入失败')
+  toast('入库完成：'+f.name);await loadBooks();openBook(d.id)
+ }catch(err){toast(err.message)}finally{e.target.value=''}
+}
+
+// ---- Ziokt Netnews Discussion Spaces ----
+async function loadGroups(){
+ try{
+  const d=await apiGet('/api/news/groups')
+  const box=$('groupsList');box.replaceChildren()
+  for(const g of (d.groups||[])){
+   const el=document.createElement('div');el.className='item-row'+(g.name===curGroup?' active':'')
+   el.innerHTML=`<div><strong>${g.name}</strong> <span class="badge">${g.unread}/${g.count}</span></div><small></small>`
+   el.querySelector('small').textContent=g.description
+   el.onclick=()=>{curGroup=g.name;loadGroups();loadArticles(g.name)}
+   box.append(el)
+  }
+  const nntp=d.nntp||{}
+  $('nntpInfo').textContent=nntp.running?`NNTP: ${nntp.host}:${nntp.port}`:'RFC 3977 NNTP: 未启动'
+  $('btnToggleNntp').textContent=nntp.running?'停止 NNTP':'启动本机 NNTP'
+  $('btnToggleNntp').dataset.running=nntp.running?'1':''
+  await loadArticles(curGroup)
+ }catch(e){toast(e.message)}
+}
+
+async function loadArticles(group){
+ $('curGroupTitle').textContent=group
+ $('curGroupAtom').href='/feeds/netnews.atom?group='+encodeURIComponent(group)
+ try{
+  const d=await apiGet('/api/news/articles?group='+encodeURIComponent(group))
+  curArticles=d.articles||[]
+  renderArticlesList(curArticles)
+  if(curArticles.length&&!curArticle)openArticle(curArticles[0].id)
+ }catch(e){toast(e.message)}
+}
+
+function renderArticlesList(list){
+ const box=$('articlesList');box.replaceChildren()
+ for(const a of list){
+  const el=document.createElement('div')
+  el.className='item-row'+(curArticle?.id===a.id?' active':'')
+  el.style.paddingLeft=(10+Math.min(a.depth||0,6)*14)+'px'
+  const t=document.createElement('div');if(!a.is_read)t.className='unread'
+  t.textContent=(a.depth?'↳ ':'')+a.subject
+  const m=document.createElement('small');m.textContent=`${a.from} · ${a.date||''}`
+  el.append(t,m)
+  el.onclick=()=>openArticle(a.id)
+  box.append(el)
+ }
+}
+
+async function openArticle(mid){
+ try{
+  const hasKey=!!$('adminKey').value.trim()
+  const a=hasKey?await apiPost('/api/news',{op:'article',id:mid,mark_read:true},true):await apiGet('/api/news/article?id='+encodeURIComponent(mid))
+  curArticle=a
+  $('artSubject').textContent=a.subject
+  $('artMeta').textContent=`From: ${a.from}  |  Date: ${a.date}  |  Newsgroups: ${(a.newsgroups||[]).join(', ')}  |  Message-ID: ${a.message_id}`
+  $('artBody').textContent=a.body
+  $('btnReplyArt').disabled=false
+  const att=$('artAttachments');att.replaceChildren()
+  for(const x of (a.attachments||[])){
+   const b=document.createElement('span');b.className='badge';b.textContent=`附件: ${x.name} (${fmtBytes(x.size)})`;att.append(b)
+  }
+  renderArticlesList(curArticles.map(it=>it.id===mid?{...it,is_read:true}:it))
+ }catch(e){toast(e.message)}
+}
+
+$('btnReplyArt').onclick=()=>{
+ if(!curArticle)return
+ replyTarget=curArticle
+ $('replyBadge').hidden=false;$('btnCancelReply').hidden=false
+ $('replyBadge').textContent='回复 '+curArticle.message_id.slice(0,22)+'…'
+ $('postSubject').value=curArticle.subject.toLowerCase().startsWith('re:')?curArticle.subject:'Re: '+curArticle.subject
+ $('postBody').focus()
+}
+$('btnCancelReply').onclick=()=>{replyTarget=null;$('replyBadge').hidden=true;$('btnCancelReply').hidden=true}
+$('btnSendPost').onclick=async()=>{
+ const subj=$('postSubject').value.trim(),body=$('postBody').value.trim()
+ if(!subj||!body)return toast('请填写讨论主题与正文')
+ try{
+  const refs=replyTarget?[...(replyTarget.references||[]),replyTarget.message_id]:[]
+  const att=$('postAttachBook').value?[$('postAttachBook').value]:[]
+  const art=await apiPost('/api/news',{op:'post',groups:[curGroup],subject:subj,body,sender:$('postSender').value.trim(),references:refs,attach_book_ids:att},true)
+  $('postSubject').value='';$('postBody').value='';$('btnCancelReply').click()
+  toast('文章已发布至 '+curGroup)
+  await loadGroups();openArticle(art.id)
+ }catch(e){toast(e.message)}
+}
+$('btnCreateGroup').onclick=async()=>{
+ const name=$('newGroupName').value.trim();if(!name)return
+ try{
+  await apiPost('/api/news',{op:'create_group',name,description:$('newGroupDesc').value.trim()},true)
+  $('newGroupName').value='';$('newGroupDesc').value='';curGroup=name;toast('已创建新闻组 '+name);loadGroups()
+ }catch(e){toast(e.message)}
+}
+$('btnToggleNntp').onclick=async()=>{
+ try{
+  const running=$('btnToggleNntp').dataset.running==='1'
+  await apiPost('/api/news',{op:running?'nntp_stop':'nntp_start',port:8119},true)
+  loadGroups()
+ }catch(e){toast(e.message)}
+}
+$('btnSearchNews').onclick=async()=>{
+ const q=$('newsSearchQ').value.trim();if(!q)return loadArticles(curGroup)
+ try{const r=await apiPost('/api/news',{op:'search',q},true);renderArticlesList((r.items||[]).map(x=>({...x,is_read:true,depth:0})))}catch(e){toast(e.message)}
+}
+$('btnReloadGroups').onclick=loadGroups
+
+// ---- RSS / Atom / JSON Feed / OPML & External Anonymous Reader ----
+async function loadFeedsDirectory(){
+ try{
+  const d=await apiGet('/api/feeds')
+  const gbox=$('groupFeedsBox');gbox.replaceChildren()
+  for(const [g,urls] of Object.entries(d.group_feeds||{})){
+   const r=document.createElement('div');r.className='row'
+   r.innerHTML=`<strong style="min-width:145px">${g}</strong> <a href="${urls.atom}" target="_blank">Atom</a> · <a href="${urls.rss}" target="_blank">RSS</a> · <a href="${urls.json}" target="_blank">JSON</a>`
+   gbox.append(r)
+  }
+  const sbox=$('extSubsList');sbox.replaceChildren()
+  for(const s of (d.external_subscriptions||[])){
+   const row=document.createElement('div');row.className='row';row.style.justifyContent='space-between'
+   const a=document.createElement('a');a.href='#';a.textContent=s.title||s.url
+   a.onclick=async e=>{e.preventDefault();pullExternal(s.id)}
+   const del=document.createElement('button');del.textContent='×';del.style.padding='1px 6px'
+   del.onclick=async()=>{await apiPost('/api/feeds',{op:'unsubscribe',id:s.id},true);loadFeedsDirectory()}
+   row.append(a,del);sbox.append(row)
+  }
+ }catch(e){toast(e.message)}
+}
+
+async function pullExternal(target){
+ try{
+  const d=await apiPost('/api/feeds',{op:'pull',target},true)
+  renderFeedItems(`${d.title} (${d.format} · ${d.count})`,d.items||[])
+  loadFeedsDirectory()
+ }catch(e){toast(e.message)}
+}
+
+function renderFeedItems(title,items){
+ $('feedPreviewTitle').textContent=title
+ const box=$('feedItemsBox');box.replaceChildren()
+ for(const it of items){
+  const c=document.createElement('div');c.className='card'
+  const h=document.createElement('strong');h.textContent=it.title
+  const m=document.createElement('small');m.style.display='block';m.textContent=`${it.author||''} · ${it.published||''}`
+  const p=document.createElement('pre');p.style.marginTop='6px';p.textContent=it.summary||it.content_text||''
+  c.append(h,m,p)
+  if(it.link||it.url){const lk=document.createElement('a');lk.href=it.link||it.url;lk.textContent='打开原文 ↗';lk.style.display='inline-block';lk.style.marginTop='6px';c.append(lk)}
+  box.append(c)
+ }
+}
+
+$('btnSubFeed').onclick=async()=>{
+ const url=$('subFeedUrl').value.trim();if(!url)return
+ try{const s=await apiPost('/api/feeds',{op:'subscribe',url,title:$('subFeedTitle').value.trim()},true);$('subFeedUrl').value='';$('subFeedTitle').value='';toast('订阅已保存');await loadFeedsDirectory();pullExternal(s.id)}catch(e){toast(e.message)}
+}
+$('btnPreviewLocalAtom').onclick=async()=>{
+ try{
+  const d=await apiGet('/feeds/all.json')
+  renderFeedItems(d.title,(d.items||[]).map(x=>({title:x.title,published:x.date_published,author:(x.authors||[]).map(a=>a.name).join(', '),summary:x.content_text,url:x.url})))
+ }catch(e){toast(e.message)}
+}
+
+// Startup deep-link handling (?book=... or ?article=... or ?tab=news|feeds)
+;(async()=>{
+ await loadI18n(curLang)
+ await loadBooks()
+ const qs=new URLSearchParams(location.search)
+ if(qs.get('tab')==='news'||qs.get('article')){
+  switchTab('tabNews');await loadGroups()
+  if(qs.get('article'))openArticle(qs.get('article'))
+ }else if(qs.get('tab')==='feeds'){
+  switchTab('tabFeeds');await loadFeedsDirectory();$('btnPreviewLocalAtom').click()
+ }else if(qs.get('book')){
+  openBook(qs.get('book'))
+ }else if(books.length){
+  openBook(books[0].id)
+ }
+})()
+</script>
+</body>
+</html>

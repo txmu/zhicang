@@ -304,6 +304,10 @@ def capabilities(here=None):
         'features': {
             'core_archive': True,
             'ziokt_full_instance': True,
+            'ziokt_library_reader': True,
+            'ziokt_netnews_nntp': True,
+            'rss_atom_opml_feeds': True,
+            'i18n_multilingual': True,
             'python_native_chain': True,
             'chain_explorer': True,
             'federated_governance': True,

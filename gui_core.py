@@ -9,6 +9,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import i18n
 import platform_compat
 
 DANGER_LABELS = ('零做种', '濒危', '勉强', '健康')
@@ -27,10 +28,10 @@ def format_bytes(n):
     return f'{v:.2f} TiB'
 
 
-def format_speed_kib(kib):
+def format_speed_kib(kib, locale='zh-CN'):
     n = int(kib or 0)
     if n <= 0:
-        return '不限'
+        return i18n.t('sb.unlimited', locale)
     if n >= 1024:
         return f'{n / 1024:.2f} MiB/s'
     return f'{n} KiB/s'
@@ -47,9 +48,11 @@ def detect_admin_key(data_dir=None):
     return ''
 
 
-def sidebar_counts(stats, rows=None):
-    """Compute qBittorrent-style left sidebar tree counts."""
+def sidebar_counts(stats, rows=None, locale='zh-CN'):
+    """Compute qBittorrent-style left sidebar tree counts with i18n labels."""
     s = stats or {}
+    loc = i18n.normalize_locale(locale)
+    dl = i18n.danger_labels(loc)
     sources = collections.Counter()
     meta_count = 0
     content_count = 0
@@ -62,23 +65,24 @@ def sidebar_counts(stats, rows=None):
                 content_count += 1
     return {
         'status': [
-            ('all', '全部资源包', int(s.get('total', 0))),
-            ('0', '零做种 (0)', int(s.get('dead', 0))),
-            ('1', '濒危 (1–2)', int(s.get('critical', 0))),
-            ('2', '勉强 (3–5)', int(s.get('endangered', 0))),
-            ('3', '健康 (6+)', int(s.get('healthy', 0))),
+            ('all', i18n.t('sidebar.all_packages', loc), int(s.get('total', 0))),
+            ('0', f'{dl[0]} (0)', int(s.get('dead', 0))),
+            ('1', f'{dl[1]} (1–2)', int(s.get('critical', 0))),
+            ('2', f'{dl[2]} (3–5)', int(s.get('endangered', 0))),
+            ('3', f'{dl[3]} (6+)', int(s.get('healthy', 0))),
         ],
         'kind': [
-            ('all', '全部类型', int(s.get('total', 0))),
-            ('1', '元数据', meta_count),
-            ('0', '内容包', content_count),
+            ('all', i18n.t('sidebar.all_types', loc), int(s.get('total', 0))),
+            ('1', i18n.t('sidebar.metadata', loc), meta_count),
+            ('0', i18n.t('sidebar.content', loc), content_count),
         ],
         'sources': sources.most_common(25),
     }
 
 
-def status_bar_summary(snap):
-    """Build concise qBittorrent-style status bar segments from a full snapshot."""
+def status_bar_summary(snap, locale='zh-CN'):
+    """Build concise localized qBittorrent-style status bar segments from a full snapshot."""
+    loc = i18n.normalize_locale(locale)
     mesh = snap.get('mesh') or {}
     ch = snap.get('chain_status') or {}
     pol = snap.get('bt_policy') or {}
@@ -93,26 +97,27 @@ def status_bar_summary(snap):
     chain_txt = (
         f"{chain_name} #{height}"
         f" · DHT {mesh.get('dht', 0)}"
-        f" · 历史做种 {mesh.get('history_seeding', 0)}/{mesh.get('history_tracked', 0)}"
-        if height is not None else 'SaveAnna 未同步'
+        f" · {i18n.t('sb.history_seeds', loc)} {mesh.get('history_seeding', 0)}/{mesh.get('history_tracked', 0)}"
+        if height is not None else i18n.t('sb.unsynced', loc)
     )
 
     transport = route.get('transport', 'blocked')
     if route.get('blocked'):
-        shield = '⛔ 反溯源拦截(无代理)'
+        shield = i18n.t('sb.shield_blocked', loc)
     elif transport == 'tor_socks5':
-        shield = '🛡 Tor 匿名'
+        shield = i18n.t('sb.shield_tor', loc)
     elif transport == 'i2p':
-        shield = '🛡 I2P 匿名'
+        shield = i18n.t('sb.shield_i2p', loc)
     elif transport == 'socks5':
-        shield = '🛡 SOCKS5 匿名'
+        shield = i18n.t('sb.shield_socks5', loc)
     else:
-        shield = '⚠ 明网(显式开启)'
+        shield = i18n.t('sb.shield_clear', loc)
 
-    att_label = {'cross_verified': '多节点互证', 'single_witness': '单点见证', 'unverified': '未互证'}.get(att.get('status'), '未互证')
-    rs_txt = f"RS({el.get('rs_data_shards', 4)}+{el.get('rs_parity_shards', 2)}) 分片 {el.get('shard_count', 0)}"
-    mid_txt = f"{shield} · {plat.get('system', platform_compat.SYSTEM)}/{plat.get('machine', '')} · {att_label} · {rs_txt} · 余量 {format_bytes(el.get('free_bytes', 0))}"
-    rate_txt = f"限速 ↑{format_speed_kib(pol.get('upload_limit_kib'))} ↓{format_speed_kib(pol.get('download_limit_kib'))} · 停滞重试 {pol.get('stall_retry_seconds', 600)}s"
+    att_key = f"att.{att.get('status')}" if att.get('status') in ('cross_verified', 'single_witness', 'unverified') else 'att.unverified'
+    att_label = i18n.t(att_key, loc)
+    rs_txt = f"RS({el.get('rs_data_shards', 4)}+{el.get('rs_parity_shards', 2)}) #{el.get('shard_count', 0)}"
+    mid_txt = f"{shield} · {plat.get('system', platform_compat.SYSTEM)}/{plat.get('machine', '')} · {att_label} · {rs_txt} · {i18n.t('sb.free', loc)} {format_bytes(el.get('free_bytes', 0))}"
+    rate_txt = f"{i18n.t('sb.rate', loc)} ↑{format_speed_kib(pol.get('upload_limit_kib'), loc)} ↓{format_speed_kib(pol.get('download_limit_kib'), loc)} · {i18n.t('sb.stall_retry', loc)} {pol.get('stall_retry_seconds', 600)}s"
     return chain_txt, mid_txt, rate_txt
 
 
@@ -195,6 +200,9 @@ class ZhicangClient:
             'elephant_stripes': '/api/elephant/stripes',
             'preservation': '/api/preservation',
             'swarmholler': '/api/swarmholler',
+            'news_groups': '/api/news/groups',
+            'feeds': '/api/feeds',
+            'i18n': '/api/i18n',
             'explorer_summary': '/api/explorer/summary',
             'explorer_catalogs': '/api/explorer/catalogs?limit=30',
         }
@@ -205,12 +213,12 @@ class ZhicangClient:
                 out[key] = None
         return out
 
-    def catalog_sources(self):
+    def catalog_sources(self, locale='zh-CN'):
         try:
             cat = self._get('/api/catalog', timeout=15)
-            return sidebar_counts(cat.get('stats'), cat.get('rows'))
+            return sidebar_counts(cat.get('stats'), cat.get('rows'), locale=locale)
         except Exception:
-            return sidebar_counts({}, [])
+            return sidebar_counts({}, [], locale=locale)
 
     def search(self, query='', source='', level=None, is_metadata=None,
                min_gb=None, max_gb=None, sort='seeders_asc', limit=100, offset=0):
@@ -305,6 +313,87 @@ class ZhicangClient:
             raw = r.read()
         Path(dest_path).write_bytes(raw)
         return len(raw)
+
+    # ---- v1.3.0 Ziokt Library Reader, Netnews, Feeds & i18n Client APIs ----
+
+    def i18n_bundle(self, locale=''):
+        q = ('?lang=' + urllib.parse.quote(locale)) if locale else ''
+        return self._get('/api/i18n' + q)
+
+    def save_locale(self, locale):
+        return self._post('/api/i18n', {'locale': locale}, auth=True)
+
+    def library_books(self, query='', locale=''):
+        return self._post('/api/reader', {'op': 'books', 'q': query, 'locale': locale}, auth=True)
+
+    def reader_manifest(self, book_id):
+        return self._post('/api/reader', {'op': 'manifest', 'id': book_id}, auth=True)
+
+    def reader_chapter(self, book_id, chapter=0, offset=0, limit=12000):
+        return self._post('/api/reader', {'op': 'chapter', 'id': book_id, 'chapter': int(chapter), 'offset': int(offset), 'limit': int(limit)}, auth=True)
+
+    def reader_cover(self, book_id):
+        return self._post('/api/reader', {'op': 'cover', 'id': book_id}, auth=True)
+
+    def reader_save_progress(self, book_id, chapter=0, offset=0, total_chapters=1):
+        return self._post('/api/reader', {'op': 'progress', 'id': book_id, 'chapter': int(chapter), 'offset': int(offset), 'total_chapters': int(total_chapters)}, auth=True)
+
+    def reader_annotations(self, book_id):
+        return self._post('/api/reader', {'op': 'annotations', 'id': book_id}, auth=True)
+
+    def reader_save_bookmark(self, book_id, chapter=0, label='', quote=''):
+        return self._post('/api/reader', {'op': 'bookmark_save', 'id': book_id, 'chapter': int(chapter), 'label': label, 'quote': quote}, auth=True)
+
+    def reader_save_note(self, book_id, text_val, chapter=0, quote=''):
+        return self._post('/api/reader', {'op': 'note_save', 'id': book_id, 'text': text_val, 'chapter': int(chapter), 'quote': quote}, auth=True)
+
+    def reader_collection_manage(self, action, collection_id='', name='', book_id=''):
+        return self._post('/api/reader', {'op': 'collection_manage', 'action': action, 'collection_id': collection_id, 'name': name, 'book_id': book_id}, auth=True)
+
+    def news_groups(self):
+        return self._get('/api/news/groups')
+
+    def news_create_group(self, name, description=''):
+        return self._post('/api/news', {'op': 'create_group', 'name': name, 'description': description}, auth=True)
+
+    def news_articles(self, group='saveanna.general', limit=100):
+        if self.admin_key:
+            return self._post('/api/news', {'op': 'articles', 'group': group, 'limit': int(limit)}, auth=True)
+        return self._get('/api/news/articles?group=' + urllib.parse.quote(group))
+
+    def news_article(self, message_id, mark_read=True):
+        if self.admin_key:
+            return self._post('/api/news', {'op': 'article', 'id': message_id, 'mark_read': bool(mark_read)}, auth=True)
+        return self._get('/api/news/article?id=' + urllib.parse.quote(message_id))
+
+    def news_post(self, groups, subject, body, sender='volunteer@saveanna.ziokt', references=None, attach_book_ids=None):
+        if isinstance(groups, str):
+            groups = [g.strip() for g in groups.split(',') if g.strip()]
+        return self._post('/api/news', {
+            'op': 'post',
+            'groups': groups,
+            'subject': subject,
+            'body': body,
+            'sender': sender,
+            'references': references or [],
+            'attach_book_ids': attach_book_ids or [],
+        }, auth=True)
+
+    def news_toggle_nntp(self, start=True, port=8119):
+        return self._post('/api/news', {'op': 'nntp_start' if start else 'nntp_stop', 'port': int(port)}, auth=True)
+
+    def feeds_directory(self):
+        return self._get('/api/feeds')
+
+    def feeds_local_json(self, source='all', group=''):
+        q = ('?group=' + urllib.parse.quote(group)) if group else ''
+        return self._get(f'/feeds/{source}.json{q}')
+
+    def feeds_subscribe(self, url, title=''):
+        return self._post('/api/feeds', {'op': 'subscribe', 'url': url, 'title': title}, auth=True)
+
+    def feeds_pull(self, target):
+        return self._post('/api/feeds', {'op': 'pull', 'target': target}, auth=True)
 
 
 def install_desktop_shortcut(app_dir, home=None):

@@ -8,7 +8,7 @@ from ziokt.pq_policy import Policy,Credential,verify
 from ziokt import security
 from ziokt.app_center import inspect_core_components
 APP='zhicang'
-VERSION='1.2.0'
+VERSION='1.3.0'
 NETWORK='Ziokt-TNS'
 def read(p):return json.loads(p.read_bytes())
 def sha(path):
@@ -38,4 +38,4 @@ def components(lib,root):
     inv=read(HERE/'assets/inventory.json')
     return dict(gateways=result,build_inventory=inv,platform=platform_compat.capabilities(HERE),
       local=dict(fabric=lib.fabric.public,ufs='local-confined',safefs='fabric-chunks',
-                 ano='assignment',dcpm='private-stage',tri='validate-only',tc16='assemble-only',feeds=['rss','atom','json','opds-1.2'],app_center='signed-zsa',mcp='stdio'))
+                 ano='assignment',dcpm='private-stage',tri='validate-only',tc16='assemble-only',reader=['epub','pdf','cbz','markdown','html','txt','zip+text'],netnews='fabric+nntp-rfc3977',feeds=['rss','atom','json','opml-2.0','opds-1.2'],i18n=['zh-CN','zh-TW','en','ja'],app_center='signed-zsa',mcp='stdio'))

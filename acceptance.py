@@ -4,7 +4,7 @@ from pathlib import Path
 import json, urllib.request, urllib.error, tempfile, secrets, volunteer, mcp, os, hashlib
 
 root = Path(os.getenv("ZC_DATA", "/var/lib/zhicang"))
-key = (root / "private/admin.key").read_text().strip()
+key = (root / "private/admin.key").read_text(encoding="utf-8").strip()
 
 
 def request(action, params=None, token=key):

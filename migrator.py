@@ -32,15 +32,31 @@ SUPPORTED_EXTS = {
 }
 
 
+def _safe_xml(raw: bytes, max_bytes: int = 2 * 1024 * 1024):
+    if len(raw) > max_bytes or b'\x00' in raw or b'<!doctype' in raw.lower() or b'<!entity' in raw.lower():
+        raise ValueError('XML declarations, external entities, or oversized XML rejected')
+    return ET.fromstring(raw)
+
+
+def _safe_zip_member(z: zipfile.ZipFile, name: str, max_bytes: int = 256 * 1024 * 1024) -> bytes:
+    if not name or name.startswith(('/', '\\')) or '\\' in name or '\x00' in name or '..' in name.split('/'):
+        raise ValueError(f'unsafe archive path: {name}')
+    info = z.getinfo(name)
+    if (info.flag_bits & 1) or info.file_size > max_bytes:
+        raise ValueError(f'archive member rejected: {name}')
+    return z.read(name)
+
+
 def _extract_epub_meta(path: Path):
     """Extract Dublin Core title & creator from an EPUB ZIP without external libraries."""
     try:
         with zipfile.ZipFile(path, 'r') as z:
-            cxml = ET.fromstring(z.read('META-INF/container.xml'))
+            cxml = _safe_xml(_safe_zip_member(z, 'META-INF/container.xml', 524288), 524288)
             rf = cxml.find('.//{*}rootfile')
             if rf is None or not rf.attrib.get('full-path'):
                 return None, ''
-            opf = ET.fromstring(z.read(rf.attrib['full-path']))
+            opf_raw = _safe_zip_member(z, rf.attrib['full-path'], 2 * 1024 * 1024)
+            opf = _safe_xml(opf_raw, 2 * 1024 * 1024)
             t_el = opf.find('.//{http://purl.org/dc/elements/1.1/}title')
             a_el = opf.find('.//{http://purl.org/dc/elements/1.1/}creator')
             title = (t_el.text or '').strip() if t_el is not None else ''
@@ -306,7 +322,7 @@ def import_bagit(lib, data_dir, bag_zip_path, license_str='RFC 8493 BagIt Import
             member = prefix + rel
             if member not in names:
                 raise ValueError(f'BagIt missing payload member: {rel}')
-            raw = z.read(member)
+            raw = _safe_zip_member(z, member)
             if hashlib.sha256(raw).hexdigest() != expected_sha:
                 raise ValueError(f'BagIt SHA-256 checksum mismatch for {rel}')
             title = bag_info.get('External-Description') or Path(rel).stem
@@ -334,7 +350,7 @@ def import_bagit(lib, data_dir, bag_zip_path, license_str='RFC 8493 BagIt Import
 
 def parse_opds_feed(xml_bytes: bytes):
     """Parse an OPDS 1.2 Atom XML feed into structured book entries."""
-    root = ET.fromstring(xml_bytes)
+    root = _safe_xml(xml_bytes, max_bytes=4 * 1024 * 1024)
     entries = []
     for ent in root.findall('.//{http://www.w3.org/2005/Atom}entry'):
         title_el = ent.find('{http://www.w3.org/2005/Atom}title')
@@ -482,7 +498,7 @@ def import_instance_bundle(data_dir, lib, bundle_zip_path, restore_configs=True,
         if manifest.get('schema') != 'zhicang.instance-migration.v1':
             raise ValueError('unsupported migration bundle schema')
         for b in manifest.get('books', []):
-            raw = z.read(b['file'])
+            raw = _safe_zip_member(z, b['file'])
             if hashlib.sha256(raw).hexdigest() != b['id']:
                 raise ValueError(f"bundle payload corrupted for {b['id']}")
             if lib.all('select id from books where id=?', b['id']):
@@ -522,7 +538,7 @@ def import_instance_bundle(data_dir, lib, bundle_zip_path, restore_configs=True,
 def ecosystem_tools():
     """Detect installed mature open-source tools & libraries integrated with Zhicang."""
     py_mods = {}
-    for mod in ('PySide6', 'PyQt6', 'tkinter', 'libtorrent', 'cryptography', 'reedsolo', 'socks', 'playwright'):
+    for mod in ('PySide6', 'PyQt6', 'tkinter', 'libtorrent', 'cryptography', 'reedsolo', 'socks', 'playwright', 'pypdfium2', 'PIL', 'pypdf'):
         try:
             __import__(mod)
             py_mods[mod] = True
@@ -530,12 +546,16 @@ def ecosystem_tools():
             py_mods[mod] = False
     cli_tools = {
         name: bool(shutil.which(name))
-        for name in ('tor', 'arti', 'i2pd', 'aria2c', 'rclone', 'qbittorrent', 'calibredb', 'kiwix-serve', 'git')
+        for name in ('tor', 'arti', 'i2pd', 'aria2c', 'rclone', 'qbittorrent', 'calibredb', 'kiwix-serve', 'git', 'pdftotext')
     }
     return {
         'python_libraries': py_mods,
         'external_cli_tools': cli_tools,
         'builtin_standards': [
+            'Ziokt Content Fabric Multi-Format Reader (EPUB / PDF / CBZ Comic / Markdown / HTML / TXT)',
+            'Ziokt Library AEAD-Encrypted Bookmarks, Notes, Reading Progress & Collections',
+            'Ziokt Netnews Discussion Spaces & RFC 3977 Loopback NNTP Server',
+            'RSS 2.0 / Atom 1.0 / JSON Feed 1.1 / OPML 2.0 & Anonymous Feed Reader',
             'RFC 8493 BagIt (Import + Export)',
             'Calibre metadata.db + Dublin Core OPF (Import + Export)',
             'Zotero zotero.sqlite (Import)',

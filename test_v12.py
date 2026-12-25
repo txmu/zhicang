@@ -345,7 +345,7 @@ class UniversalMigratorAndMcpV12Tests(unittest.TestCase):
 
     def test_v12_mcp_tools_and_platform_symmetry(self):
         init = mcp.respond({'method': 'initialize', 'params': {}})
-        self.assertEqual(init['serverInfo']['version'], '1.2.0')
+        self.assertEqual(init['serverInfo']['version'], identity.VERSION)
         tools = {t['name'] for t in mcp.respond({'method': 'tools/list'})['tools']}
         self.assertGreaterEqual(len(tools), 20)
         for name in ('privacy', 'governance', 'ziokt-instance', 'ecosystem', 'platform', 'elephant'):

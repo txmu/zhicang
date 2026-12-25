@@ -12,7 +12,7 @@ reserve=root/'reservation'
 def allocate(n):
     platform_compat.preallocate_file(reserve, n)
 targets={}
-for link in plan.read_text().splitlines():
+for link in plan.read_text(encoding='utf-8').splitlines():
     if not link.startswith('magnet:'):continue
     p=lt.parse_magnet_uri(link)
     if not re.fullmatch(r'annas_archive_meta__aacid__\w+\.jsonl\.seekable\.zst(?:\.torrent)?',p.name.replace('--','__')):raise ValueError('expected metadata')
@@ -29,7 +29,7 @@ def stop(*args):
 signal.signal(signal.SIGTERM,stop)
 while route['blocked'] and not stopping:
     report=dict(updated=int(time.time()),budget=budget,reserved=0,jobs=[],dht=0,reannounced=0,privacy_blocked=True,privacy_route=route,policy=bt_policy.public_summary(active_policy))
-    tmp=root/'report.tmp';tmp.write_text(json.dumps(report));tmp.replace(root/'report.json')
+    tmp=root/'report.tmp';tmp.write_text(json.dumps(report),encoding='utf-8');tmp.replace(root/'report.json')
     time.sleep(5)
     active_policy=bt_policy.load(policy_file)
     priv_cfg,route=privacy.apply_bt_privacy(bt_policy.session_settings(active_policy,listen_interfaces='0.0.0.0:48851'),data_dir=root,listen_port=48851)
@@ -70,7 +70,7 @@ while not stopping:
         if s.has_metadata and h not in admitted:
             info=t.torrent_file();fs=info.files()
             safe=all(fs.file_path(i).endswith(('.jsonl.seekable.zst','.jsonl.seekable.zst.idx','.jsonl.seekable.zst.seektable')) and not fs.symlink(i) for i in range(fs.num_files()))
-            (root/(h+'.names')).write_text(json.dumps([fs.file_path(i) for i in range(fs.num_files())]))
+            (root/(h+'.names')).write_text(json.dumps([fs.file_path(i) for i in range(fs.num_files())]),encoding='utf-8')
             if safe and sum(admitted.values())+info.total_size()<=budget:
                 admitted[h]=info.total_size()
                 allocate(min(reserve.stat().st_size if reserve.exists() else budget,budget-sum(admitted.values())))
@@ -89,6 +89,6 @@ while not stopping:
         jobs.append(dict(status=state,metadata=s.has_metadata,size=admitted.get(h,0),done=s.total_done,uploaded=s.total_payload_upload,peers=s.num_peers,seeding=s.is_seeding))
     if not reserve.exists():allocate(budget-sum(admitted.values()))
     report=dict(updated=int(time.time()),budget=budget,reserved=platform_compat.allocated_bytes(reserve),jobs=jobs,dht=session.status().dht_nodes,reannounced=reannounced,policy=bt_policy.public_summary(active_policy))
-    tmp=root/'report.tmp';tmp.write_text(json.dumps(report));tmp.replace(root/'report.json')
+    tmp=root/'report.tmp';tmp.write_text(json.dumps(report),encoding='utf-8');tmp.replace(root/'report.json')
     time.sleep(5)
 session.pause()

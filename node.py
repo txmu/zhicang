@@ -35,10 +35,10 @@ def prepare():
     if not (root/'var/lib/corix/networks'/name/'blockchain/chain.db').exists():
         subprocess.run(['bash',str(HERE/'corium.sh'),'init'],check=True)
     path=etc/'corix.conf'
-    cfg=path.read_text().replace('id = default','id = '+name).replace('enable_upnp = true','enable_upnp = false')
+    cfg=path.read_text(encoding='utf-8').replace('id = default','id = '+name).replace('enable_upnp = true','enable_upnp = false')
     cfg=re.sub(r'(?m)^port = [0-9]+$',f'port = {port}',cfg,count=1)
     cfg=cfg.replace('weak_subjectivity_checkpoints = ""','weak_subjectivity_checkpoints = '+(CHECKPOINT if default else ''))
-    path.write_text(cfg)
+    path.write_text(cfg, encoding='utf-8')
     cache=root/'var/lib/corix/p2p/peer_certs'
     cache.mkdir(exist_ok=True,parents=True)
     pinned=cache/f'{addr}_{seed}.pem'

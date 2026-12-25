@@ -11,7 +11,7 @@ def main():
         import node
         node.start()
     if app.HOSTED:
-        cfg=json.loads(Path(os.environ['ZIOKT_APP_CONFIG']).read_text())
+        cfg=json.loads(Path(os.environ['ZIOKT_APP_CONFIG']).read_text(encoding='utf-8'))
         if cfg['network']!=identity.NETWORK or cfg['domain']!=os.environ['ZIOKT_HOSTED_DOMAIN']:
             raise ValueError('Ziokt host context mismatch')
     if not app.db.exists():shutil.copyfile(identity.HERE/'assets/seed.json',app.db)

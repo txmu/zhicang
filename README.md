@@ -1,4 +1,23 @@
-# 知藏 1.1.0 · Ziokt Library
+# 知藏 1.3.0 · Ziokt Library & Netnews
+
+### 1.3.0 新增：Ziokt Library 多格式阅读器、Netnews 新闻组、RSS/Atom/OPML 与多语言国际化（i18n）
+
+- **Ziokt Library 全格式阅读体验（`reader_hub.py` + `library.html` [`GET /library`]）**：
+  - 复用 `ziokt.library_formats`、`ziokt.library_personal` 与跨平台阅读引擎，在 Linux / Windows / macOS / BSD 四端对称支持 **EPUB 3（含目录 TOC 与封面提取）**、**PDF（`pypdfium2` / `pypdf` / `pdftotext` / 内置零依赖纯 Python `/FlateDecode` 流解析器 + 本地沙箱矢量视图）**、**CBZ 漫画（含 `ComicInfo.xml` 解析、防压缩包炸弹与纯 Python PNG/JPEG/GIF/WEBP 尺寸校验）**、**Markdown**、**HTML（惰性去脚本）**、**TXT** 与 **ZIP+Text** 在线阅读。
+  - **AEAD 认证加密个人阅读资产（`PersonalLibrary`）**：阅读进度、书签（Bookmarks）、读书笔记（Notes）与藏书夹（Collections）均采用 HKDF 独立派生密钥进行本地 AES-GCM 加密保存；支持基于 `ziokt.library_metadata` 的 BCP-47 多语言书目（`localized_metadata`）。
+- **Ziokt Netnews 分布式讨论新闻组与 RFC 3977 NNTP（`reader_hub.py`）**：
+  - 预置 `saveanna.general`、`saveanna.endangered`、`zhicang.library`、`zhicang.governance` 四大公共讨论组，支持按 `References` 线索树状回复、已读/未读同步、全文检索与馆藏对象附件引用；可选开启本机回环 `127.0.0.1` RFC 3977 NNTP 服务供 Thunderbird / Pan / Slrn 连接。
+- **RSS 2.0 / Atom 1.0 / JSON Feed 1.1 / OPML 2.0 与匿名外部订阅阅读器**：
+  - 复用 `ziokt.content_feeds` 原生输出 `/feeds/{all,library,netnews}.{atom,rss,json}`（支持 `?group=` 按新闻组订阅）及 `/feeds/subscriptions.opml`；内置外部 RSS/Atom/JSON 订阅阅读器，默认强制经 `privacy.fetch_url`（Tor / I2P / SOCKS5 防泄露路由）拉取并严格拦截 XML `DOCTYPE`/`ENTITY` 外部实体。
+- **全客户端覆盖（CLI + Web `/library` & `/desktop` + 原生 Qt6 + 原生 Tk）与四语种 i18n（`i18n.py`）**：
+  - 新增全功能命令行客户端 `cli.py`（涵盖 `status`、`search`、`library`、`news`、`feeds`、`i18n`）。
+  - 全端（CLI `--lang`、Web `/` & `/library` & `/desktop`、Qt6 `gui_qt.py`、Tk `gui_tk.py`）支持 **简体中文（`zh-CN`）、繁體中文（`zh-TW`）、English（`en`）、日本語（`ja`）** 实时切换；MCP 只读工具扩充至 **23 项**（新增 `newsgroups`、`feeds`、`i18n`）。
+
+### 1.2.0 新增：默认反溯源保护、多验证者联邦治理、四端完整 Ziokt 实例、Elephant RS(4,2) 与大众搬运工具
+
+- **默认反溯源路由（`privacy.py`）**：默认 `auto_onion` + 禁明网回退（Fail-Closed），支持 Tor SOCKS5、I2P SAM 3.1 / HTTP 代理与纯 Python RFC 1928 远端 DNS SOCKS5，BT 会话自动启用 `anonymous_mode` 并禁 UDP DHT/UPnP/LSD。
+- **多发布者/多验证者联邦治理与跨平台原生链（`governance.py` + `chain_node.py` + `ziokt_instance.py`）**：Ed25519 M-of-N 门限提案投票，纯 Python 跨平台 SaveAnna SQLite 链引擎与 12 子系统完整 Ziokt 独立实例。
+- **Elephant 默认开启与 GF(2^8) Cauchy `RS(4, 2)` 细粒度纠删码冷备（`erasure.py` + `elephant.py`）**：严格守护 `1.5 GiB` 磁盘安全红线并支持分片损坏自愈；集成通用搬运与迁移工具 `migrator.py`（本地文件夹 / Calibre / Zotero / qBittorrent / BagIt / OPDS / `.zcmigrate.zip`）。
 
 ### 1.1.0 新增：各端原生桌面 GUI（qBittorrent 风格三栏工作台）
 

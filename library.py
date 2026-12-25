@@ -4,7 +4,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "native"))
 from ziokt.content_fabric import Fabric, CHUNK_BYTES
+from ziokt.library_formats import IMAGE_EXTENSIONS, TEXT_EXTENSIONS, IGNORED_METADATA
 import platform_compat
+import zipfile
 
 MB = 1048576
 OWNER = "zhicang"
@@ -40,6 +42,76 @@ def serialized(fn):
     return wrapper
 
 
+def detect_book_mime(path: Path, title: str = "") -> str:
+    ext = Path(title or path.name).suffix.lower()
+    try:
+        with path.open("rb") as f:
+            head = f.read(65536)
+    except OSError:
+        head = b""
+    if head.startswith(b"%PDF-"):
+        return "application/pdf"
+    if head.startswith((b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")):
+        try:
+            with zipfile.ZipFile(path, "r") as zf:
+                names = zf.namelist()
+                nset = set(names)
+                if "META-INF/container.xml" in nset:
+                    return "application/epub+zip"
+                if "mimetype" in nset:
+                    try:
+                        if zf.read("mimetype")[:64].strip() == b"application/epub+zip":
+                            return "application/epub+zip"
+                    except Exception:
+                        pass
+                if ext in {".cbz", ".cbr"}:
+                    return "application/vnd.comicbook+zip"
+                if ext == ".epub":
+                    return "application/epub+zip"
+                imgs, txts = 0, 0
+                for n in names:
+                    if n.endswith("/"):
+                        continue
+                    base = n.rsplit("/", 1)[-1].lower()
+                    if base in IGNORED_METADATA or base.startswith(".") or "__MACOSX" in n:
+                        continue
+                    sfx = Path(base).suffix
+                    if sfx in IMAGE_EXTENSIONS:
+                        imgs += 1
+                    elif sfx in TEXT_EXTENSIONS:
+                        txts += 1
+                if imgs and imgs >= txts:
+                    return "application/vnd.comicbook+zip"
+                if txts:
+                    return "application/zip+text"
+        except Exception:
+            pass
+    if ext == ".pdf":
+        return "application/pdf"
+    if ext == ".epub":
+        return "application/epub+zip"
+    if ext in {".cbz", ".cbr"}:
+        return "application/vnd.comicbook+zip"
+    if ext in {".md", ".markdown"}:
+        return "text/markdown"
+    if ext in {".html", ".htm", ".xhtml"}:
+        return "text/html"
+    if ext in {".txt", ".text"}:
+        return "text/plain"
+    if head and b"\x00" not in head:
+        low = head.lstrip()[:64].lower()
+        if low.startswith((b"<!doctype html", b"<html")):
+            return "text/html"
+        try:
+            sample = head[:16384].decode("utf-8")
+            if sample.lstrip().startswith("# "):
+                return "text/markdown"
+            return "text/plain"
+        except UnicodeDecodeError:
+            pass
+    return "application/octet-stream"
+
+
 class Library:
     def __init__(self, root):
         self.root = root
@@ -48,8 +120,8 @@ class Library:
         self.dir.mkdir(mode=0o700, exist_ok=True)
         key = self.dir / "admin.key"
         if not key.exists():
-            key.write_text(secrets.token_hex(32))
-        self.key = key.read_text().strip()
+            key.write_text(secrets.token_hex(32), encoding="utf-8")
+        self.key = key.read_text(encoding="utf-8").strip()
         self.fabric = Fabric(self.dir / "fabric", quota=None, max_object=sys.maxsize, upload_rate=None, book_rate=None)
         self.files = platform_compat.open_confined_files(self.dir / "ufs")
         self.db = sqlite3.connect(self.dir / "registry.db", check_same_thread=False)
@@ -137,7 +209,8 @@ class Library:
         valid(not self.all("select id from books where id=?", h), "内容已存在")
         f = self.fabric
         u = secrets.token_hex(16)
-        f.begin(OWNER, u, size, "sha256:" + h)
+        mime = detect_book_mime(path, title)
+        f.begin(OWNER, u, size, "sha256:" + h, mime=mime, name=title)
         try:
             with path.open("rb") as source, f.store(OWNER) as store:
                 for i, b in enumerate(iter(lambda: source.read(CHUNK_BYTES), b"")):
@@ -166,6 +239,7 @@ class Library:
                 work_id=h,
                 edition_id=h,
                 file_id=oid,
+                format=mime,
                 license=lic,
                 provenance=src,
                 visibility="private",
@@ -176,7 +250,13 @@ class Library:
                 "insert into books values(?,?,?,?,?,?,?,?)",
                 (h, title, lic, src, size, oid, now(), "ok"),
             )
-        return dict(id=h, oid=oid)
+        return dict(id=h, oid=oid, format=mime)
+
+    def close(self):
+        with contextlib.suppress(Exception):
+            self.db.close()
+        with contextlib.suppress(Exception):
+            self.fabric.db.close()
 
     @serialized
     def check(self, h, repair=False):
@@ -361,7 +441,7 @@ def network(root):
         except Exception:
             result[label] = None
     try:
-        rec = json.loads((root / "discovery.json").read_text())
+        rec = json.loads((root / "discovery.json").read_text(encoding="utf-8"))
         rec["fresh"] = 0 <= now() - rec["issued"] < 7200
         result["discovery"] = rec
     except Exception:

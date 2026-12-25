@@ -8,7 +8,8 @@ import threading
 import time
 from contextlib import closing
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import ProxyHandler, Request, build_opener
 
 lock = threading.Lock()
 DANGER_LABELS = ('dead', 'critical', 'endangered', 'healthy')
@@ -107,14 +108,20 @@ def ensure_index(data_dir, snapshot):
     return fp, True
 
 
-def _companion_status():
+def _companion_status(data_dir=None):
     url = os.getenv('ZC_SWARMHOLLER_URL', '').strip()
     if not url:
         return {'configured': False, 'online': False}
     try:
-        req = Request(url.rstrip('/') + '/health', headers={'User-Agent': 'Ziokt-Library/0.8'})
-        with urlopen(req, timeout=2) as r:
-            return {'configured': True, 'online': r.status == 200, 'url': url}
+        host = (urlsplit(url).hostname or '').lower()
+        target = url.rstrip('/') + '/health'
+        if host in ('127.0.0.1', 'localhost', '::1'):
+            req = Request(target, headers={'User-Agent': 'Ziokt-Library/1.3'})
+            with build_opener(ProxyHandler({})).open(req, timeout=2) as r:
+                return {'configured': True, 'online': r.status == 200, 'url': url}
+        import privacy
+        raw = privacy.fetch_url(target, data_dir=data_dir, timeout=4)
+        return {'configured': True, 'online': bool(raw is not None), 'url': url}
     except Exception:
         return {'configured': True, 'online': False, 'url': url}
 
@@ -128,7 +135,7 @@ def status(data_dir, snapshot=None):
         'scrape_time': '',
         'indexed_at': 0,
         'size_bytes': 0,
-        'companion': _companion_status(),
+        'companion': _companion_status(data_dir),
     }
     if snapshot is not None:
         try:

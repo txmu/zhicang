@@ -1,10 +1,9 @@
     location = /zhicang { return 301 /zhicang/; }
     location = /zhicang/install.sh { alias /srv/zhicang-dist/install.sh; default_type text/plain; add_header Cache-Control no-store; limit_except GET { deny all; } }
     location = /zhicang/zhicang-0.6.0.zip { alias /srv/zhicang-dist/zhicang-0.6.0.zip; default_type application/zip; limit_except GET { deny all; } }
-    location = /zhicang/zhicang-1.0.0.zip { alias /srv/zhicang-dist/zhicang-1.0.0.zip; default_type application/zip; limit_except GET { deny all; } }
-    location = /zhicang/zhicang-1.0.1.zip { alias /srv/zhicang-dist/zhicang-1.0.1.zip; default_type application/zip; limit_except GET { deny all; } }
     location = /zhicang/zhicang-1.1.0.zip { alias /srv/zhicang-dist/zhicang-1.1.0.zip; default_type application/zip; limit_except GET { deny all; } }
     location = /zhicang/zhicang-1.2.0.zip { alias /srv/zhicang-dist/zhicang-1.2.0.zip; default_type application/zip; limit_except GET { deny all; } }
+    location = /zhicang/zhicang-1.3.0.zip { alias /srv/zhicang-dist/zhicang-1.3.0.zip; default_type application/zip; limit_except GET { deny all; } }
     location = /zhicang/install.ps1 { alias /srv/zhicang-dist/install.ps1; default_type text/plain; add_header Cache-Control no-store; limit_except GET { deny all; } }
     location = /zhicang/ {
         root /var/www; try_files /zhicang/index.html =404;
