@@ -10,7 +10,7 @@
 [![Default Proxy](https://img.shields.io/badge/default%20proxy-Ziokt%20Multi--Hop%20%7C%20Fail--Closed-d97706.svg)](#privacy--anti-tracing)
 [![Standards](https://img.shields.io/badge/standards-BagIt%20%7C%20OPDS%20%7C%20NNTP%20%7C%20Atom%2FRSS%20%7C%20MCP-0f766e.svg)](#open-standards)
 
-[中文简介](#核心能力) · [Quick Start](#installation) · [Architecture](#architecture) · [Privacy](#privacy--anti-tracing) · [CLI & GUI](#interfaces) · [Benchmarks](#benchmarks) · [Changelog](./CHANGELOG.md)
+**English** · **[简体中文](./README.zh-CN.md)** · [Quick Start](#installation) · [Screenshots](#screenshots) · [Architecture](#architecture) · [Privacy](#privacy--anti-tracing) · [CLI & GUI](#interfaces) · [Benchmarks](#benchmarks) · [Changelog](./CHANGELOG.md)
 
 </div>
 
@@ -35,6 +35,18 @@
 | **Elephant RS(4,2) & Long-Term Preservation** | Default-enabled idle-disk pool enforcing a **1.5 GiB** disk safety floor, automatic **GF(2⁸) Cauchy RS(4,2)** cold redundancy on book ingest (`<= 32 MiB`), anti-affinity **cross-fault-domain** shard placement (`http_peer` + cold `dir_replica`), remote fetch & self-healing, **RFC 8493 BagIt** export/verify, and signed **bit-rot scrubbing**. |
 | **Swarmholler & Universal Migrator** | Offline SQLite **FTS5 + BM25** search over 25,386+ catalog records with CJK substring fallback; one-click migration for **Calibre**, **Zotero**, **qBittorrent**, **BagIt**, **OPDS**, **BibTeX**, and cross-platform `.zcmigrate.zip` instance bundles. |
 | **Extensible i18n & AI MCP** | Built-in `zh-CN`, `zh-TW`, `en`, `ja` with live hot-switching plus externally installable community JSON BCP-47 language packs (`ltr`/`rtl` + key fallback). **23 read-only MCP stdio tools** for AI agents. |
+
+---
+
+## Screenshots
+
+Captured automatically in real graphical environments across **Linux**, **Windows**, **macOS (Apple Silicon)**, and **FreeBSD 14.2** via GitHub Actions CI (full set of 46 screenshots + 4 JSON verification reports in `zhicang-1.4.0-gui-screenshots.zip`):
+
+| Windows · Standalone Library & EPUB 3 Reader (`/library`) | Linux · Qt6 Dark Theme Newsgroups & i18n Workbench |
+| :---: | :---: |
+| ![Windows Web Library Reader](docs/screenshots/web-windows-library-epub.png) | ![Linux Qt6 Dark Newsgroups](docs/screenshots/qt-linux-dark-newsgroups-en.png) |
+| **macOS Apple Silicon · CBZ Comic Sepia Reader (`/library`)** | **FreeBSD 14.2 · Native PyQt6 Desktop Client (Real Daemon)** |
+| ![macOS Library Comic Reader](docs/screenshots/web-darwin-library-comic.png) | ![FreeBSD 14.2 Native PyQt6](docs/screenshots/qt-freebsd-light-reader-comic.png) |
 
 ---
 
