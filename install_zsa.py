@@ -2,7 +2,7 @@
 For a shared production catalog use its own admin-granted PublisherPolicy."""
 import argparse,sys,os,json,hashlib,time
 from pathlib import Path
-VERSION='1.3.0'
+VERSION='1.4.0'
 def install(release,home,pin,repo,mode):
     from ziokt.pq_zsa import PublisherPolicy
     from ziokt.pq_policy import Credential

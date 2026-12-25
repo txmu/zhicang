@@ -8,7 +8,7 @@ from ziokt.pq_policy import Policy,Credential,verify
 from ziokt import security
 from ziokt.app_center import inspect_core_components
 APP='zhicang'
-VERSION='1.3.0'
+VERSION='1.4.0'
 NETWORK='Ziokt-TNS'
 def read(p):return json.loads(p.read_bytes())
 def sha(path):

@@ -44,7 +44,7 @@ class PrivacyRoutingTests(unittest.TestCase):
                 os.environ.pop('ZC_ALLOW_CLEARNET', None)
                 os.environ.pop('ZC_PRIVACY_MODE', None)
                 cfg = privacy.load(d)
-                self.assertEqual(cfg['mode'], 'auto_onion')
+                self.assertEqual(cfg['mode'], 'ziokt_multihop')
                 self.assertFalse(cfg['allow_clearnet_fallback'])
                 self.assertTrue(cfg['force_anonymous_bt'])
                 self.assertTrue(cfg['remote_dns_only'])

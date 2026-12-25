@@ -116,15 +116,15 @@ def share():
     policy_file=bt_policy.policy_path(home)
     active_policy=bt_policy.load(policy_file)
     base_cfg=bt_policy.session_settings(active_policy,listen_interfaces=os.getenv('ZC_BT_BIND','0.0.0.0')+':'+str(port))
-    cfg,route=privacy.apply_bt_privacy(base_cfg,data_dir=home,listen_port=port)
+    cfg,route=privacy.apply_bt_privacy(base_cfg,data_dir=home,listen_port=port,auto_start_bridge=True)
     if route['blocked']:
-        # Fail-closed anti-tracing protection: refuse clearnet BT bind when no Tor/I2P/SOCKS5 proxy is available
+        # Fail-closed anti-tracing protection: refuse clearnet BT bind when no Ziokt Multi-Hop/Tor/I2P/SOCKS5 proxy is available
         while route['blocked']:
             atom(store/'status.json',encode(dict(chain=chain,verified=False,seeding=False,peers=0,uploaded=0,received=0,dht=0,updated=int(time.time()),privacy_blocked=True,privacy_route=route,policy=bt_policy.public_summary(active_policy))))
             time.sleep(5)
             active_policy=bt_policy.load(policy_file)
             base_cfg=bt_policy.session_settings(active_policy,listen_interfaces=os.getenv('ZC_BT_BIND','0.0.0.0')+':'+str(port))
-            cfg,route=privacy.apply_bt_privacy(base_cfg,data_dir=home,listen_port=port)
+            cfg,route=privacy.apply_bt_privacy(base_cfg,data_dir=home,listen_port=port,auto_start_bridge=True)
     cfg.update(max_retry_port_bind=0,listen_system_port_fallback=False)
     ses=lt.session(cfg)
     cur=handle=None

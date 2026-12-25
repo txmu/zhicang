@@ -118,7 +118,7 @@ class GuiSuiteTests(unittest.TestCase):
         here = Path(__file__).resolve().parent
         html = (here / 'desktop.html').read_text(encoding='utf-8')
         lib_html = (here / 'library.html').read_text(encoding='utf-8')
-        self.assertEqual(identity.VERSION, '1.3.0')
+        self.assertEqual(identity.VERSION, '1.4.0')
         for doc in (html, lib_html):
             self.assertNotIn('cdn.jsdelivr', doc)
             self.assertNotIn('unpkg.com', doc)

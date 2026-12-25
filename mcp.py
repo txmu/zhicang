@@ -15,7 +15,7 @@ def respond(req):
                 else "2025-06-18"
             ),
             capabilities={"tools": {}},
-            serverInfo=dict(name="zhicang", version="1.3.0"),
+            serverInfo=dict(name="zhicang", version="1.4.0"),
         )
     if method == "ping":
         return {}
@@ -26,7 +26,7 @@ def respond(req):
         "identity":"ZSA 签名身份",
         "components":"Ziokt 组件与网关状态",
         "platform":"当前运行平台（Linux / Windows / macOS / BSD）及全端对称能力矩阵",
-        "privacy":"默认反溯源与匿名路由状态（Tor / I2P SAM / SOCKS5 防泄露保护）",
+        "privacy":"默认反溯源与匿名路由状态（默认 Ziokt 社区多跳代理 + Tor / I2P SAM / SOCKS5 防泄露保护）",
         "governance":"SaveAnna 多验证者/多发布者联邦去中心化治理与 M-of-N 提案状态",
         "ziokt-instance":"完整 Ziokt 独立实例运行状态（PQ身份/Fabric/SafeFS/UFS/ANO/DCPM/链/CBB/TNS/隐私/Elephant）",
         "ecosystem":"已集成的成熟开源工具与开放标准矩阵（Calibre/Zotero/BagIt/OPDS/Tor/I2P/RS纠删码/阅读器/Netnews等）",

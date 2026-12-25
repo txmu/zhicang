@@ -1,6 +1,8 @@
 {
-  "schema": "zhicang.federation-genesis.v1",
-  "note": "Multi-validator community federation genesis template (3 independent initial validators, 2-of-3 quorum). Keep SaveAnna.json untouched for the existing SaveAnna chain genesis hash.",
+  "schema": "zhicang.federation-genesis.v2",
+  "template_only": true,
+  "ready_for_launch": false,
+  "note": "Validated multi-validator community federation genesis template. Replace placeholder steward keys using `governance.init_federation_genesis(...)` or `zhicang-cli governance init-genesis` before launching a production multi-steward chain; `governance.validate_federation_genesis(...)` strictly rejects placeholder keys.",
   "quorum_threshold": 2,
   "genesis_validators": [
     {
@@ -9,12 +11,12 @@
       "stake": 1000
     },
     {
-      "label": "community-steward-2-replace-before-launch",
+      "label": "community-steward-2-placeholder",
       "public_key": "REPLACE_WITH_STEWARD_2_ED25519_OR_ECDSA_PUBLIC_KEY",
       "stake": 1000
     },
     {
-      "label": "community-steward-3-replace-before-launch",
+      "label": "community-steward-3-placeholder",
       "public_key": "REPLACE_WITH_STEWARD_3_ED25519_OR_ECDSA_PUBLIC_KEY",
       "stake": 1000
     }

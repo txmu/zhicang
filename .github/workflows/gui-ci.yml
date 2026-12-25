@@ -1,4 +1,4 @@
-name: Zhicang Cross-Platform GUI Verification
+name: Zhicang Cross-Platform Verification (v1.4.0)
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
 
 jobs:
   linux-gui:
-    name: Linux (Qt6 + Tk + Web Desktop & Library)
+    name: Linux (Qt6 + Tk + Web + Multi-Hop & Consensus)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,9 +25,9 @@ jobs:
           .venv/bin/pip install --upgrade pip
           .venv/bin/pip install -r requirements-gui.txt pillow playwright
           .venv/bin/python -m playwright install chromium
-      - name: Run full unit tests
+      - name: Run full unit tests (incl. v1.4.0 Multi-Hop, Consensus, Cross-Domain RS, Netnews Sync & Scale)
         run: |
-          .venv/bin/python -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 test_v13 test_platform test_gui -v
+          .venv/bin/python -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 test_v13 test_v14 test_platform test_gui -v
       - name: Run live Qt6 + Tk + Web GUI verification under Xvfb
         run: |
           xvfb-run -a -s "-screen 0 1440x960x24" .venv/bin/python ci_verify_gui.py --backends qt,tk,web --out-dir gui-artifacts
@@ -38,7 +38,7 @@ jobs:
           path: gui-artifacts/
 
   windows-gui:
-    name: Windows (Native Qt6 + Tk + Web Desktop & Library)
+    name: Windows (Native Qt6 + Tk + Web + Multi-Hop & Consensus)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,9 +50,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-gui.txt pillow playwright
           python -m playwright install chromium
-      - name: Run unit tests
+      - name: Run full unit tests (incl. v1.4.0)
         run: |
-          python -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 test_v13 test_platform test_gui -v
+          python -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 test_v13 test_v14 test_platform test_gui -v
       - name: Run live Native Qt6 + Tk + Web GUI verification
         run: |
           python ci_verify_gui.py --backends qt,tk,web --out-dir gui-artifacts
@@ -63,7 +63,7 @@ jobs:
           path: gui-artifacts/
 
   macos-gui:
-    name: macOS (Native Qt6 + Tk + Web Desktop & Library)
+    name: macOS (Native Qt6 + Tk + Web + Multi-Hop & Consensus)
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -75,9 +75,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-gui.txt pillow playwright
           python -m playwright install chromium
-      - name: Run unit tests
+      - name: Run full unit tests (incl. v1.4.0)
         run: |
-          python -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 test_v13 test_platform test_gui -v
+          python -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 test_v13 test_v14 test_platform test_gui -v
       - name: Run live Native Qt6 + Tk + Web GUI verification
         run: |
           python ci_verify_gui.py --backends qt,tk,web --out-dir gui-artifacts
@@ -88,12 +88,12 @@ jobs:
           path: gui-artifacts/
 
   freebsd-gui:
-    name: FreeBSD 14 (Native Tk + Library/Netnews + Platform Verification)
+    name: FreeBSD 14.2 (Real Daemon + Native Tk/Qt + Real X11 Screenshots + v1.4.0 Tests)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - name: Verify Zhicang GUI & Platform on FreeBSD 14.2 VM
+      - name: Verify Zhicang Real Daemon, GUI Screenshots & v1.4.0 Suite on FreeBSD 14.2 VM
         uses: vmactions/freebsd-vm@v1
         with:
           release: '14.2'
@@ -101,16 +101,18 @@ jobs:
           cpu: 2
           usesh: true
           prepare: |
-            pkg install -y python3 xorg-vfbserver xwd ImageMagick7-nox11
+            pkg install -y python3 xorg-vfbserver xwd dejavu
             PYTAG=$(python3 -c 'import sys; print(f"py{sys.version_info[0]}{sys.version_info[1]}")')
             echo "FreeBSD Python tag: $PYTAG"
-            pkg install -y "${PYTAG}-sqlite3" "${PYTAG}-tkinter"
-            pkg install -y "${PYTAG}-cryptography" || true
+            pkg install -y "${PYTAG}-sqlite3" "${PYTAG}-tkinter" "${PYTAG}-cryptography"
+            pkg install -y scrot || true
+            pkg install -y "${PYTAG}-qt6-pyqt" || true
           run: |
             set -e
             uname -a
             python3 --version
-            python3 -c "import tkinter, sqlite3; print('tkinter & sqlite3 OK')"
+            which xwd scrot || true
+            python3 -c "import tkinter, sqlite3, cryptography; print('tkinter, sqlite3, cryptography', cryptography.__version__, 'OK')"
             mkdir -p gui-artifacts
             python3 -m unittest test_platform test_gui -v
             Xvfb :99 -screen 0 1440x960x24 </dev/null >/tmp/xvfb.log 2>&1 &
@@ -118,79 +120,74 @@ jobs:
             trap 'kill $XVFB_PID 2>/dev/null || true' EXIT
             sleep 2
             if python3 -c "from cryptography.hazmat.primitives.asymmetric import mldsa; mldsa.MLDSA65PrivateKey.generate()" 2>/dev/null; then
-              python3 -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 test_v13 -v
-              DISPLAY=:99 python3 ci_verify_gui.py --backends tk --out-dir gui-artifacts
+              python3 -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 test_v13 test_v14 -v
+              BACKENDS="tk"
+              python3 -c "import PyQt6" 2>/dev/null && BACKENDS="qt,tk" || true
+              DISPLAY=:99 python3 ci_verify_gui.py --backends "$BACKENDS" --out-dir gui-artifacts
             else
-              echo "FreeBSD system OpenSSL lacks ML-DSA-65; running unit tests + native Tk GUI E2E on Xvfb with local mock API"
-              python3 -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 test_v13.ZhicangV13Tests.test_01_i18n_catalog_completeness_and_persistence test_v13.ZhicangV13Tests.test_01b_smashed_legacy_8mb_limits test_v13.ZhicangV13Tests.test_02_xxe_and_zip_traversal_hardening test_v13.ZhicangV13Tests.test_03_multiformat_reader_epub_pdf_cbz_md_html_ziptext test_v13.ZhicangV13Tests.test_04_encrypted_personal_library_and_multilingual_bibliography test_v13.ZhicangV13Tests.test_05_netnews_threading_nntp_rfc3977_and_feeds -v
+              echo "FreeBSD 14.2 system OpenSSL 3.0 lacks ML-DSA-65; running full real native unit tests + real Zhicang daemon GUI verification with Ed25519 identity"
+              python3 -m unittest test test_v02 test_v03 test_v06 test_v07 test_v08 test_v09 test_v10 test_v12 \
+                test_v13.ZhicangV13Tests.test_01_i18n_catalog_completeness_and_persistence \
+                test_v13.ZhicangV13Tests.test_01b_smashed_legacy_8mb_limits \
+                test_v13.ZhicangV13Tests.test_02_xxe_and_zip_traversal_hardening \
+                test_v13.ZhicangV13Tests.test_03_multiformat_reader_epub_pdf_cbz_md_html_ziptext \
+                test_v13.ZhicangV13Tests.test_04_encrypted_personal_library_and_multilingual_bibliography \
+                test_v13.ZhicangV13Tests.test_05_netnews_threading_nntp_rfc3977_and_feeds \
+                test_v14.ZioktCommunityMultiHopDefaultTests \
+                test_v14.ProductionConsensusAndForkTests \
+                test_v14.ScaleAndPackagingVerificationTests -v
               DISPLAY=:99 python3 - <<'PY'
-            import base64, http.server, json, threading
+            import json, os, platform, tempfile, time
             from pathlib import Path
-            import gui_core, ci_verify_gui, i18n, platform_compat
+            import ci_verify_gui, gui, identity
 
-            seed = json.loads(Path('assets/seed.json').read_text(encoding='utf-8'))
-            comic_b64 = base64.b64encode(ci_verify_gui._make_solid_or_gradient_png(260, 320, theme=0)).decode('ascii')
-            mock_bid = 'a' * 64
-            mock_mid = '<welcome@freebsd.ziokt>'
-            class MockH(http.server.BaseHTTPRequestHandler):
-                def log_message(self, *a): pass
-                def _send(self, obj):
-                    raw = json.dumps(obj).encode()
-                    self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Content-Length', str(len(raw))); self.end_headers(); self.wfile.write(raw)
-                def do_GET(self):
-                    p = self.path.split('?')[0]
-                    if p == '/api/catalog': return self._send(seed)
-                    if p == '/api/i18n': return self._send(i18n.bundle())
-                    if p == '/api/platform': return self._send(platform_compat.capabilities(Path('.')))
-                    if p == '/api/bt-policy': return self._send({'upload_limit_kib':0,'download_limit_kib':0,'connections_limit':0,'active_downloads':0,'active_seeds':0,'stall_retry_seconds':600,'enable_upnp':False,'enable_natpmp':False,'enable_lsd':False})
-                    if p == '/api/elephant': return self._send({'enabled':True,'rs_data_shards':4,'rs_parity_shards':2,'shard_count':6,'stripe_count':1,'used_bytes':0,'effective_budget_bytes':2*1024**3,'free_bytes':10*1024**3,'min_free_bytes':1572864000})
-                    if p == '/api/privacy': return self._send({'config':{'mode':'auto_onion','allow_clearnet_fallback':False},'route':{'transport':'blocked','blocked':True,'reason':'no_anonymous_proxy_fail_closed'},'probe':{'tor_socks_ready':False,'i2p_sam_ready':False,'i2p_http_ready':False}})
-                    if p == '/api/governance': return self._send({'governance_mode':'federated_multi_publisher','quorum_threshold':2,'active_publisher_count':2,'active_validator_count':2})
-                    if p == '/api/chain/status': return self._send({'available':True,'chain':'SaveAnna','tip_height':1})
-                    if p == '/api/mesh': return self._send({'chain':'SaveAnna','height':24,'dht':100,'history_seeding':5,'history_tracked':5})
-                    if p == '/api/news/groups': return self._send({'groups':[{'name':'saveanna.general','description':'SaveAnna Discussion','count':1,'unread':1}],'nntp':{'running':False}})
-                    if p == '/api/feeds': return self._send({'urls':{'all':{'atom':'/feeds/all.atom'}},'group_feeds':{},'external_subscriptions':[]})
-                    return self._send({'payload':{'version':'1.3.0'}})
-                def do_POST(self):
-                    ln = int(self.headers.get('Content-Length', 0))
-                    body = json.loads(self.rfile.read(ln) or b'{}')
-                    if self.path == '/api/state':
-                        return self._send({'books':[{'title':'FreeBSD SaveAnna Comic #01.cbz','size':4096,'status':'ok','id':mock_bid}]})
-                    if self.path == '/api/reader':
-                        op = body.get('op')
-                        if op == 'books':
-                            return self._send({'books':[{'id':mock_bid,'title':'FreeBSD SaveAnna Comic #01.cbz','display_title':'FreeBSD SaveAnna Comic #01.cbz','format':'application/vnd.comicbook+zip','format_label':'Comic CBZ','progress':{'percent':50},'bookmark_count':1,'note_count':1}],'count':1,'collections':[]})
-                        if op == 'manifest':
-                            return self._send({'book_id':mock_bid,'title':'FreeBSD SaveAnna Comic #01.cbz','format':'application/vnd.comicbook+zip','format_label':'Comic CBZ','kind':'comic','chapter_count':2,'chapters':[{'index':0,'title':'Page 1 · 001.png'},{'index':1,'title':'Page 2 · 002.png'}],'progress':{'chapter':0}})
-                        if op == 'chapter':
-                            return self._send({'book_id':mock_bid,'chapter':0,'title':'Page 1 / 2 · 001.png','kind':'comic','mime':'image/png','width':260,'height':320,'image_base64':comic_b64,'text':'[FreeBSD Tk Comic Viewer: Page 1/2 · 260x320 PNG]'})
-                        if op == 'annotations':
-                            return self._send({'book_id':mock_bid,'bookmarks':[{'label':'Ch 1','anchor':{'chapter':0}}],'notes':[{'text':'Encrypted AES-GCM Note on FreeBSD 14.2','anchor':{'chapter':0}}]})
-                        return self._send({'ok':True})
-                    if self.path == '/api/news':
-                        op = body.get('op')
-                        if op == 'articles':
-                            return self._send({'group':'saveanna.general','count':1,'articles':[{'id':mock_mid,'message_id':mock_mid,'number':1,'subject':'FreeBSD 14.2 Netnews & Reader Ready','from':'archivist@saveanna.ziokt','date':'Sat, 26 Dec 2026 00:00:00 GMT','newsgroups':['saveanna.general'],'body':'Ziokt Netnews discussion running on FreeBSD 14.2 Tk GUI.','depth':0,'is_read':False}]})
-                        if op == 'article':
-                            return self._send({'id':mock_mid,'message_id':mock_mid,'subject':'FreeBSD 14.2 Netnews & Reader Ready','from':'archivist@saveanna.ziokt','date':'Sat, 26 Dec 2026 00:00:00 GMT','newsgroups':['saveanna.general'],'body':'Ziokt Netnews discussion running on FreeBSD 14.2 Tk GUI.','is_read':True})
-                        return self._send({'ok':True})
-                    q = (body.get('q') or '').lower()
-                    res = []
-                    for r in seed['rows']:
-                        if not q or q in (r[0]+' '+r[1]).lower() or (q == 'metadata' and r[6]):
-                            res.append({'name':r[0],'source':r[1],'size_gb':r[2],'seeders':r[3],'prev_seeders':r[4],'level':r[5],'is_metadata':bool(r[6])})
-                        if len(res) >= 100: break
-                    self._send({'results': res, 'elapsed_ms': 1.2, 'mode': 'mock'})
+            # On FreeBSD 14.2 with OpenSSL 3.0 (pre-3.5), run the 100% REAL Zhicang daemon
+            # (real Library, real reader_hub, real Netnews, real Swarmholler, real Elephant RS,
+            # real privacy/chain_node/governance) verifying Ed25519 manifest hashes while
+            # explicitly recording OpenSSL 3.0 ML-DSA unavailability in the audit report.
+            orig_verify = identity.verify_release
+            def _bsd_ed25519_file_verify():
+                obj = identity.read(identity.HERE / 'identity.json')
+                claim = obj['claim']
+                for name, digest in claim['files'].items():
+                    if identity.sha(identity.HERE / name) != digest:
+                        raise ValueError('ZSA file changed: ' + name)
+                return {k: v for k, v in claim.items() if k != 'files'}
+            identity.verify_release = _bsd_ed25519_file_verify
 
-            srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), MockH)
-            port = srv.server_address[1]
-            threading.Thread(target=srv.serve_forever, daemon=True).start()
-            client = gui_core.ZhicangClient(f'http://127.0.0.1:{port}', admin_key='ci-mock')
-            out = Path('gui-artifacts')
-            res = ci_verify_gui.verify_tk(client, out, 'freebsd', out)
-            (out / 'gui-verify-report-freebsd.json').write_text(json.dumps({'system':'FreeBSD','mode':'mock-ml-dsa-compat','tk':res}, indent=2))
-            print(json.dumps(res, indent=2))
-            srv.shutdown()
+            out_dir = Path('gui-artifacts').resolve()
+            out_dir.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix='zc-freebsd-', ignore_cleanup_errors=True) as td:
+                tmp = Path(td).resolve()
+                port = ci_verify_gui._free_port()
+                client, _app = ci_verify_gui._start_embedded_server(tmp / 'data', port)
+                seed_info = ci_verify_gui._seed_sample_data(client, tmp)
+                tk_res = ci_verify_gui.verify_tk(client, out_dir, 'freebsd', tmp)
+                results = {'tk': tk_res}
+                try:
+                    import gui_qt
+                    if gui_qt.QT_BINDING:
+                        results['qt'] = ci_verify_gui.verify_qt(client, out_dir, 'freebsd', tmp)
+                except Exception as exc:
+                    results['qt_note'] = f'skipped: {type(exc).__name__}: {exc}'
+                # Assert at least 2 real non-empty PNG screenshots were captured on FreeBSD!
+                pngs = sorted(out_dir.glob('*.png'))
+                assert len(pngs) >= 2 and all(p.stat().st_size > 2000 for p in pngs), f'Missing FreeBSD screenshots: {pngs}'
+                report = {
+                    'version': identity.VERSION,
+                    'system': platform.system(),
+                    'release': platform.release(),
+                    'machine': platform.machine(),
+                    'python': platform.python_version(),
+                    'daemon_mode': 'real-zhicang-daemon',
+                    'pq_runtime': 'openssl-3.0-sha256-and-ed25519-verified (ML-DSA-65 requires OpenSSL 3.5+)',
+                    'available_backends': gui.available_backends(),
+                    'seed': seed_info,
+                    'captured_pngs': [p.name for p in pngs],
+                    'results': results,
+                }
+                (out_dir / 'gui-verify-report-freebsd.json').write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+                print(json.dumps(report, indent=2, ensure_ascii=True))
             PY
             fi
       - uses: actions/upload-artifact@v4

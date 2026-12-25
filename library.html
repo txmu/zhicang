@@ -47,7 +47,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:13.5px/1.65 system
 </style>
 <body>
 <header>
-  <b>◩ <span data-i18n="app.library_title">知藏 · Ziokt 图书馆与新闻组</span> <small>1.3</small></b>
+  <b>◩ <span data-i18n="app.library_title">知藏 · Ziokt 图书馆与新闻组</span> <small>1.4</small></b>
   <button class="navtab active" id="tabLibrary" data-i18n="reader.bookshelf">馆藏书架 & 阅读器</button>
   <button class="navtab" id="tabNews" data-i18n="news.groups">讨论新闻组 (Netnews)</button>
   <button class="navtab" id="tabFeeds" data-i18n="nav.feeds">RSS / Atom 订阅</button>
@@ -357,8 +357,10 @@ function renderBookshelf(){
   card.className='bookcard'+(curBook?.id===b.id?' active':'')
   const pct=b.progress?.percent?` · ${b.progress.percent}%`:''
   const ann=(b.bookmark_count||b.note_count)?` · ★${b.bookmark_count} ✎${b.note_count}`:''
-  card.innerHTML=`<div><span class="badge">${b.format_label}</span><strong></strong></div><small>${fmtBytes(b.size)}${pct}${ann}</small>`
+  const vis=b.visibility==='public'?'public':'private'
+  card.innerHTML=`<div><span class="badge">${b.format_label}</span><span class="badge visbtn" title="切换本机订阅源可见性 (private/public)">${vis==='public'?'🌐公开':'🔒私有'}</span><strong></strong></div><small>${fmtBytes(b.size)}${pct}${ann}</small>`
   card.querySelector('strong').textContent=b.display_title||b.title
+  card.querySelector('.visbtn').onclick=async ev=>{ev.stopPropagation();try{const nxt=vis==='public'?'private':'public';await apiPost('/api/reader',{op:'set_visibility',id:b.id,visibility:nxt},true);toast('可见性已切换为 '+nxt);loadBooks()}catch(e){toast(e.message)}}
   card.onclick=()=>openBook(b.id)
   box.append(card)
  }

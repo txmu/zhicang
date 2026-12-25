@@ -1,29 +1,59 @@
-"""Default fail-closed anonymity & anti-tracing routing layer (Tor / I2P SAM / SOCKS5).
+"""Default fail-closed anonymity & anti-tracing routing layer.
 
-Integrates Ziokt's native tor_control and i2p modules alongside pure-Python RFC 1928
-SOCKS5 (remote DNS, zero external dependencies) and I2P HTTP/SAM tunnels so BitTorrent,
-outbound metadata/migrator fetches, and chain P2P never silently expose a user's real IP.
+Default proxy mode (v1.4.0): Ziokt Community Multi-Hop Proxy (`ziokt_multihop`),
+powered directly by Ziokt's native `peer_proxy` (2..4 nested TLS 1.3 MemoryBIO hops
+with pinned certificate fingerprints) and `peer_directory` (signed community peer
+discovery + ANO route admission), with automatic fail-closed fallback to Tor / I2P /
+SOCKS5 when configured and zero silent clearnet leaks.
 """
 import http.client
+import io
 import ipaddress
 import json
 import os
+import re
+import select
 import shutil
 import socket
+import socketserver
 import ssl
 import struct
+import sys
 import threading
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-lock = threading.Lock()
+HERE = Path(__file__).resolve().parent
+if str(HERE / 'native') not in sys.path:
+    sys.path.insert(0, str(HERE / 'native'))
 
-VALID_MODES = ('auto_onion', 'tor_strict', 'i2p_strict', 'socks5', 'clearnet_opt_in')
+lock = threading.Lock()
+_bridge_lock = threading.Lock()
+_bridge_state = {'running': False, 'host': '127.0.0.1', 'port': 0, 'server': None, 'data_dir': None}
+
+HEX64 = re.compile(r'^[0-9a-f]{64}$')
+
+VALID_MODES = (
+    'ziokt_multihop',
+    'auto_onion',
+    'tor_strict',
+    'i2p_strict',
+    'socks5',
+    'clearnet_opt_in',
+)
 
 DEFAULTS = {
-    'mode': 'auto_onion',
+    'mode': 'ziokt_multihop',
     'allow_clearnet_fallback': False,
+    'multihop_hops': [],
+    'multihop_discovery_config': '',
+    'multihop_entry_carrier': None,
+    'multihop_hop_count': 2,
+    'multihop_deadline_seconds': 30,
+    'multihop_fallback_to_onion': True,
+    'multihop_socks_bridge_port': 0,
     'tor_socks_host': '127.0.0.1',
     'tor_socks_port': 9050,
     'tor_control_host': '127.0.0.1',
@@ -81,6 +111,53 @@ def _parse_loopback_or_host(val, loopback_only=True):
     return host
 
 
+def _validate_multihop_hops(hops):
+    if hops is None:
+        return []
+    if not isinstance(hops, list):
+        raise ValueError('multihop_hops must be a list')
+    if len(hops) == 0:
+        return []
+    if not 2 <= len(hops) <= 4:
+        raise ValueError('multihop_hops must be empty or contain 2..4 distinct community hops')
+    from ziokt.peer_proxy import target_address, target_key
+    cleaned = []
+    seen = set()
+    for hop in hops:
+        if not isinstance(hop, dict) or not {'host', 'port', 'tls_config'} <= set(hop):
+            raise ValueError('each multihop entry requires host, port, tls_config')
+        extra = set(hop) - {'host', 'port', 'tls_config', 'server_fingerprint'}
+        if extra:
+            raise ValueError(f'unexpected multihop hop keys: {sorted(extra)}')
+        host, port = target_address(hop['host'], int(hop['port']))
+        ck = target_key(host, port)
+        if ck in seen:
+            raise ValueError('duplicate hop in multihop_hops rejected')
+        seen.add(ck)
+        tls_cfg = hop['tls_config']
+        if not isinstance(tls_cfg, str) or not Path(tls_cfg).is_absolute() or '..' in Path(tls_cfg).parts:
+            raise ValueError('hop tls_config must be a clean absolute path')
+        entry = {'host': host, 'port': port, 'tls_config': tls_cfg}
+        if 'server_fingerprint' in hop and hop['server_fingerprint']:
+            fp = str(hop['server_fingerprint']).strip().lower()
+            if not HEX64.fullmatch(fp):
+                raise ValueError('hop server_fingerprint must be 64-hex SHA-256')
+            entry['server_fingerprint'] = fp
+        cleaned.append(entry)
+    return cleaned
+
+
+def _validate_abs_optional_path(val, field_name):
+    if val is None or val == '':
+        return ''
+    if not isinstance(val, str) or len(val) > 512:
+        raise ValueError(f'invalid {field_name}')
+    p = Path(val.strip())
+    if not p.is_absolute() or '..' in p.parts:
+        raise ValueError(f'{field_name} must be an absolute path without traversal')
+    return str(p)
+
+
 def config_path(data_dir=None):
     override = os.getenv('ZC_PRIVACY_FILE', '').strip()
     if override:
@@ -91,6 +168,7 @@ def config_path(data_dir=None):
 
 def env_defaults():
     cfg = dict(DEFAULTS)
+    cfg['multihop_hops'] = []
     mode = os.getenv('ZC_PRIVACY_MODE', '').strip().lower()
     if mode:
         if mode not in VALID_MODES:
@@ -99,6 +177,19 @@ def env_defaults():
     clear = os.getenv('ZC_ALLOW_CLEARNET', '').strip()
     if clear:
         cfg['allow_clearnet_fallback'] = _parse_bool(clear)
+    disc = os.getenv('ZC_MULTIHOP_DISCOVERY', '').strip()
+    if disc:
+        cfg['multihop_discovery_config'] = _validate_abs_optional_path(disc, 'ZC_MULTIHOP_DISCOVERY')
+    hops_file = os.getenv('ZC_MULTIHOP_HOPS_FILE', '').strip()
+    if hops_file:
+        p = Path(_validate_abs_optional_path(hops_file, 'ZC_MULTIHOP_HOPS_FILE'))
+        if p.is_file():
+            cfg['multihop_hops'] = _validate_multihop_hops(json.loads(p.read_bytes()))
+    if os.getenv('ZC_MULTIHOP_HOP_COUNT'):
+        hc = int(os.getenv('ZC_MULTIHOP_HOP_COUNT'))
+        if not 2 <= hc <= 4:
+            raise ValueError('ZC_MULTIHOP_HOP_COUNT must be 2..4')
+        cfg['multihop_hop_count'] = hc
     if os.getenv('ZC_TOR_SOCKS_PORT'):
         cfg['tor_socks_port'] = _parse_port(os.getenv('ZC_TOR_SOCKS_PORT'))
     if os.getenv('ZC_I2P_SAM_PORT'):
@@ -121,11 +212,39 @@ def validate(updates, base=None):
             if v not in VALID_MODES:
                 raise ValueError(f'mode must be one of {VALID_MODES}')
             cfg[k] = v
-        elif k in ('allow_clearnet_fallback', 'force_anonymous_bt', 'remote_dns_only', 'bind_loopback_when_anonymous'):
+        elif k in (
+            'allow_clearnet_fallback',
+            'force_anonymous_bt',
+            'remote_dns_only',
+            'bind_loopback_when_anonymous',
+            'multihop_fallback_to_onion',
+        ):
             cfg[k] = _parse_bool(v)
+        elif k == 'multihop_hops':
+            cfg[k] = _validate_multihop_hops(v)
+        elif k == 'multihop_discovery_config':
+            cfg[k] = _validate_abs_optional_path(v, k)
+        elif k == 'multihop_entry_carrier':
+            if v is not None and (not isinstance(v, dict) or v.get('kind') not in {'tor-socks5', 'i2p-sam', 'shadow6-stream'}):
+                raise ValueError('multihop_entry_carrier must be None or a reviewed tor-socks5/i2p-sam/shadow6-stream carrier')
+            cfg[k] = v
+        elif k == 'multihop_hop_count':
+            if isinstance(v, bool) or not isinstance(v, (int, str)):
+                raise ValueError('invalid multihop_hop_count')
+            hc = int(v)
+            if not 2 <= hc <= 4:
+                raise ValueError('multihop_hop_count must be 2..4')
+            cfg[k] = hc
+        elif k == 'multihop_deadline_seconds':
+            if isinstance(v, bool) or not isinstance(v, (int, str)):
+                raise ValueError('invalid multihop_deadline_seconds')
+            dl = int(v)
+            if not 1 <= dl <= 120:
+                raise ValueError('multihop_deadline_seconds must be 1..120')
+            cfg[k] = dl
         elif k in ('tor_socks_port', 'tor_control_port', 'i2p_sam_port', 'i2p_http_port'):
             cfg[k] = _parse_port(v, allow_zero=False)
-        elif k == 'socks5_port':
+        elif k in ('socks5_port', 'multihop_socks_bridge_port'):
             cfg[k] = _parse_port(v, allow_zero=True)
         elif k in ('tor_socks_host', 'tor_control_host', 'i2p_sam_host', 'i2p_http_host'):
             cfg[k] = _parse_loopback_or_host(v, loopback_only=True)
@@ -202,9 +321,62 @@ def _probe_i2p_sam(host, port, timeout=0.35):
         return False
 
 
+def _probe_multihop(cfg):
+    """Probe Ziokt Community Multi-Hop configuration (discovered-peers or explicit 2..4 hops)."""
+    info = {
+        'ready': False,
+        'source': 'unconfigured',
+        'hop_count': 0,
+        'discovered_peers': 0,
+        'entry_reachable': False,
+        'bridge_running': _bridge_state['running'],
+        'bridge_port': _bridge_state['port'] or int(cfg.get('multihop_socks_bridge_port', 0) or 0),
+        'error': '',
+    }
+    disc_path = (cfg.get('multihop_discovery_config') or '').strip()
+    if disc_path and Path(disc_path).is_file():
+        try:
+            from ziokt.peer_directory import load_directory
+            directory, dcfg = load_directory(disc_path)
+            peers = directory.peers('proxy')
+            need = int(dcfg.get('hop_count', cfg.get('multihop_hop_count', 2)))
+            info['source'] = 'ziokt_peer_directory'
+            info['discovered_peers'] = len(peers)
+            info['hop_count'] = need
+            if len(peers) >= need:
+                # Verify first candidate hop is reachable if literal IP
+                first = peers[0]['endpoint']
+                reachable = True if first['host'].endswith(('.onion', '.i2p')) else _probe_tcp(first['host'], int(first['port']), timeout=0.3)
+                info['entry_reachable'] = reachable
+                info['ready'] = reachable
+            return info
+        except Exception as exc:
+            info['error'] = str(exc)[:120]
+
+    hops = cfg.get('multihop_hops') or []
+    if 2 <= len(hops) <= 4:
+        info['source'] = 'explicit_peer_multihop'
+        info['hop_count'] = len(hops)
+        first = hops[0]
+        all_tls_ok = all(Path(h['tls_config']).is_file() for h in hops)
+        if not all_tls_ok:
+            info['error'] = 'missing_hop_tls_config'
+            return info
+        if first['host'].endswith(('.onion', '.i2p')):
+            entry_ok = cfg.get('multihop_entry_carrier') is not None
+        else:
+            entry_ok = _probe_tcp(first['host'], int(first['port']), timeout=0.3)
+        info['entry_reachable'] = entry_ok
+        info['ready'] = entry_ok
+        if not entry_ok:
+            info['error'] = 'entry_hop_unreachable'
+    return info
+
+
 def probe(cfg=None, data_dir=None):
-    """Actively probe local Tor, Arti/Tor-Browser, I2P SAM/HTTP, and custom SOCKS5 endpoints."""
+    """Actively probe Ziokt Community Multi-Hop, Tor, Arti, I2P SAM/HTTP, and custom SOCKS5."""
     c = load(data_dir=data_dir) if cfg is None else cfg
+    mh = _probe_multihop(c)
     tor_9050 = _probe_socks5(c['tor_socks_host'], c['tor_socks_port'])
     tor_9150 = False if (tor_9050 or c['tor_socks_port'] == 9150) else _probe_socks5(c['tor_socks_host'], 9150)
     tor_port = c['tor_socks_port'] if tor_9050 else (9150 if tor_9150 else 0)
@@ -214,7 +386,16 @@ def probe(cfg=None, data_dir=None):
     tor_ctrl = _probe_tcp(c['tor_control_host'], c['tor_control_port'])
 
     ziokt_modules = {}
-    for mod in ('ziokt.tor_control', 'ziokt.i2p', 'ziokt.carbon_net', 'ziokt.resilient_transport'):
+    for mod in (
+        'ziokt.peer_proxy',
+        'ziokt.peer_directory',
+        'ziokt.routes',
+        'ziokt.carrier',
+        'ziokt.tor_control',
+        'ziokt.i2p',
+        'ziokt.carbon_net',
+        'ziokt.resilient_transport',
+    ):
         try:
             __import__(mod)
             ziokt_modules[mod] = True
@@ -223,6 +404,8 @@ def probe(cfg=None, data_dir=None):
 
     binaries = {name: bool(shutil.which(name)) for name in ('tor', 'arti', 'i2pd', 'i2prouter', 'torsocks', 'proxychains4')}
     return {
+        'ziokt_multihop_ready': mh['ready'],
+        'ziokt_multihop': mh,
         'tor_socks_ready': bool(tor_port),
         'tor_socks_port_detected': tor_port,
         'tor_control_ready': tor_ctrl,
@@ -234,8 +417,44 @@ def probe(cfg=None, data_dir=None):
     }
 
 
+def _fallback_onion_route(c, p, prefix='auto'):
+    if p.get('tor_socks_ready'):
+        return {
+            'transport': 'tor_socks5',
+            'anonymous': True,
+            'blocked': False,
+            'reason': f'{prefix}_tor_active',
+            'proxy_host': c['tor_socks_host'],
+            'proxy_port': p['tor_socks_port_detected'],
+        }
+    if p.get('i2p_sam_ready') or p.get('i2p_http_ready'):
+        return {
+            'transport': 'i2p',
+            'anonymous': True,
+            'blocked': False,
+            'reason': f'{prefix}_i2p_active',
+            'proxy_host': c['i2p_sam_host'] if p.get('i2p_sam_ready') else c['i2p_http_host'],
+            'proxy_port': c['i2p_sam_port'] if p.get('i2p_sam_ready') else c['i2p_http_port'],
+            'http_proxy_port': c['i2p_http_port'] if p.get('i2p_http_ready') else 0,
+            'sam_port': c['i2p_sam_port'] if p.get('i2p_sam_ready') else 0,
+        }
+    if p.get('custom_socks5_ready'):
+        return {
+            'transport': 'socks5',
+            'anonymous': True,
+            'blocked': False,
+            'reason': f'{prefix}_socks5_active',
+            'proxy_host': c['socks5_host'],
+            'proxy_port': c['socks5_port'],
+        }
+    return None
+
+
 def effective_route(cfg=None, data_dir=None, probed=None):
-    """Resolve the active privacy transport or fail-closed block state."""
+    """Resolve the active privacy transport or fail-closed block state.
+
+    Default mode is `ziokt_multihop` (Ziokt native 2..4-hop nested TLS 1.3 peer proxy).
+    """
     c = load(data_dir=data_dir) if cfg is None else cfg
     p = probe(c) if probed is None else probed
     mode = c['mode']
@@ -250,8 +469,44 @@ def effective_route(cfg=None, data_dir=None, probed=None):
             'proxy_port': 0,
         }
 
+    if mode == 'ziokt_multihop':
+        mh = p.get('ziokt_multihop') or {}
+        if p.get('ziokt_multihop_ready'):
+            bport = int(mh.get('bridge_port') or _bridge_state['port'] or c.get('multihop_socks_bridge_port') or 0)
+            return {
+                'transport': 'ziokt_multihop',
+                'anonymous': True,
+                'blocked': False,
+                'reason': 'ziokt_multihop_active',
+                'multihop_source': mh.get('source', 'explicit_peer_multihop'),
+                'hops': int(mh.get('hop_count') or len(c.get('multihop_hops') or []) or c.get('multihop_hop_count', 2)),
+                'proxy_host': '127.0.0.1' if bport else '',
+                'proxy_port': bport,
+            }
+        if c.get('multihop_fallback_to_onion', True):
+            fb = _fallback_onion_route(c, p, prefix='multihop_fallback')
+            if fb is not None:
+                return fb
+        if c['allow_clearnet_fallback']:
+            return {
+                'transport': 'clearnet',
+                'anonymous': False,
+                'blocked': False,
+                'reason': 'clearnet_fallback_opted_in',
+                'proxy_host': '',
+                'proxy_port': 0,
+            }
+        return {
+            'transport': 'blocked',
+            'anonymous': True,
+            'blocked': True,
+            'reason': 'no_ziokt_multihop_or_onion_proxy_fail_closed',
+            'proxy_host': '',
+            'proxy_port': 0,
+        }
+
     if mode == 'tor_strict':
-        if p['tor_socks_ready']:
+        if p.get('tor_socks_ready'):
             return {
                 'transport': 'tor_socks5',
                 'anonymous': True,
@@ -270,16 +525,16 @@ def effective_route(cfg=None, data_dir=None, probed=None):
         }
 
     if mode == 'i2p_strict':
-        if p['i2p_sam_ready'] or p['i2p_http_ready']:
+        if p.get('i2p_sam_ready') or p.get('i2p_http_ready'):
             return {
                 'transport': 'i2p',
                 'anonymous': True,
                 'blocked': False,
                 'reason': 'i2p_active',
-                'proxy_host': c['i2p_sam_host'] if p['i2p_sam_ready'] else c['i2p_http_host'],
-                'proxy_port': c['i2p_sam_port'] if p['i2p_sam_ready'] else c['i2p_http_port'],
-                'http_proxy_port': c['i2p_http_port'] if p['i2p_http_ready'] else 0,
-                'sam_port': c['i2p_sam_port'] if p['i2p_sam_ready'] else 0,
+                'proxy_host': c['i2p_sam_host'] if p.get('i2p_sam_ready') else c['i2p_http_host'],
+                'proxy_port': c['i2p_sam_port'] if p.get('i2p_sam_ready') else c['i2p_http_port'],
+                'http_proxy_port': c['i2p_http_port'] if p.get('i2p_http_ready') else 0,
+                'sam_port': c['i2p_sam_port'] if p.get('i2p_sam_ready') else 0,
             }
         return {
             'transport': 'blocked',
@@ -291,7 +546,7 @@ def effective_route(cfg=None, data_dir=None, probed=None):
         }
 
     if mode == 'socks5':
-        if p['custom_socks5_ready']:
+        if p.get('custom_socks5_ready'):
             return {
                 'transport': 'socks5',
                 'anonymous': True,
@@ -309,36 +564,23 @@ def effective_route(cfg=None, data_dir=None, probed=None):
             'proxy_port': 0,
         }
 
-    # Default 'auto_onion': Tor -> I2P -> custom SOCKS5 -> fail-closed unless allow_clearnet_fallback=True
-    if p['tor_socks_ready']:
+    # 'auto_onion': Ziokt Multi-Hop -> Tor -> I2P -> custom SOCKS5 -> fail-closed
+    if p.get('ziokt_multihop_ready'):
+        mh = p.get('ziokt_multihop') or {}
+        bport = int(mh.get('bridge_port') or _bridge_state['port'] or c.get('multihop_socks_bridge_port') or 0)
         return {
-            'transport': 'tor_socks5',
+            'transport': 'ziokt_multihop',
             'anonymous': True,
             'blocked': False,
-            'reason': 'auto_tor_active',
-            'proxy_host': c['tor_socks_host'],
-            'proxy_port': p['tor_socks_port_detected'],
+            'reason': 'auto_ziokt_multihop_active',
+            'multihop_source': mh.get('source', 'explicit_peer_multihop'),
+            'hops': int(mh.get('hop_count') or c.get('multihop_hop_count', 2)),
+            'proxy_host': '127.0.0.1' if bport else '',
+            'proxy_port': bport,
         }
-    if p['i2p_sam_ready'] or p['i2p_http_ready']:
-        return {
-            'transport': 'i2p',
-            'anonymous': True,
-            'blocked': False,
-            'reason': 'auto_i2p_active',
-            'proxy_host': c['i2p_sam_host'] if p['i2p_sam_ready'] else c['i2p_http_host'],
-            'proxy_port': c['i2p_sam_port'] if p['i2p_sam_ready'] else c['i2p_http_port'],
-            'http_proxy_port': c['i2p_http_port'] if p['i2p_http_ready'] else 0,
-            'sam_port': c['i2p_sam_port'] if p['i2p_sam_ready'] else 0,
-        }
-    if p['custom_socks5_ready']:
-        return {
-            'transport': 'socks5',
-            'anonymous': True,
-            'blocked': False,
-            'reason': 'auto_socks5_active',
-            'proxy_host': c['socks5_host'],
-            'proxy_port': c['socks5_port'],
-        }
+    fb = _fallback_onion_route(c, p, prefix='auto')
+    if fb is not None:
+        return fb
     if c['allow_clearnet_fallback']:
         return {
             'transport': 'clearnet',
@@ -358,12 +600,290 @@ def effective_route(cfg=None, data_dir=None, probed=None):
     }
 
 
-def apply_bt_privacy(bt_cfg, cfg=None, data_dir=None, listen_port=0, probed=None):
-    """Apply fail-closed Tor/I2P/SOCKS5 privacy controls to a libtorrent session settings dict.
+def resolve_multihop_carrier(cfg, dest_host, dest_port):
+    """Build and strictly validate a Ziokt `peer-multihop` carrier for (dest_host, dest_port)."""
+    from ziokt.peer_proxy import validate_peer_carrier
 
-    Returns (updated_cfg, route_dict). When route['blocked'] is True, callers MUST NOT
-    start clearnet BitTorrent listeners or connect to clearnet peers.
-    """
+    disc_path = (cfg.get('multihop_discovery_config') or '').strip()
+    if disc_path and Path(disc_path).is_file():
+        from ziokt.peer_directory import load_directory
+        directory, dcfg = load_directory(disc_path)
+        hops = int(dcfg.get('hop_count', cfg.get('multihop_hop_count', 2)))
+        carrier = directory.build_route(hops, dcfg['client_tls'], (dest_host, int(dest_port)), randomize=True)
+        if cfg.get('multihop_deadline_seconds') and 'deadline_seconds' not in carrier:
+            carrier['deadline_seconds'] = int(cfg['multihop_deadline_seconds'])
+        validate_peer_carrier(carrier, dest_host)
+        return carrier
+
+    hops = cfg.get('multihop_hops') or []
+    if not 2 <= len(hops) <= 4:
+        raise PrivacyBlockedError('Ziokt 社区多跳代理尚未配置 2..4 跳有效节点或 PeerDirectory')
+    carrier = {
+        'kind': 'peer-multihop',
+        'hops': [dict(h) for h in hops],
+        'deadline_seconds': int(cfg.get('multihop_deadline_seconds', 30)),
+    }
+    if cfg.get('multihop_entry_carrier') is not None:
+        carrier['entry_carrier'] = cfg['multihop_entry_carrier']
+    validate_peer_carrier(carrier, dest_host)
+    return carrier
+
+
+def connect_multihop(dest_host, dest_port, cfg=None, data_dir=None, timeout=None):
+    """Open a real Ziokt nested TLS 1.3 multi-hop tunnel via `ziokt.peer_proxy.connect_peer`."""
+    from ziokt.peer_proxy import connect_peer
+
+    c = load(data_dir=data_dir) if cfg is None else cfg
+    # Ziokt peer_proxy strictly requires literal IP, .onion, or .i2p to prevent silent DNS leaks
+    target_host = dest_host
+    if not target_host.endswith(('.onion', '.i2p')):
+        try:
+            ipaddress.ip_address(target_host)
+        except ValueError:
+            if c.get('remote_dns_only', True):
+                raise PrivacyBlockedError(
+                    f'Ziokt 多跳代理要求字面 IP / .onion / .i2p 目标以避免本机 DNS 泄露（拒绝明文解析 {target_host}）'
+                )
+            target_host = socket.gethostbyname(target_host)
+
+    carrier = resolve_multihop_carrier(c, target_host, int(dest_port))
+    budget = min(120, int(timeout if timeout is not None else carrier.get('deadline_seconds', 30)))
+    return connect_peer(target_host, int(dest_port), carrier, timeout=budget)
+
+
+class _InnerMemoryBIOTLS:
+    """Wrap a Ziokt TLSStream with an inner HTTPS TLS client session via SSL MemoryBIO."""
+    def __init__(self, outer_stream, host, deadline, context=None):
+        self.stream = outer_stream
+        self.deadline = deadline
+        ctx = context if context is not None else ssl.create_default_context()
+        self.incoming = ssl.MemoryBIO()
+        self.outgoing = ssl.MemoryBIO()
+        self.tls = ctx.wrap_bio(self.incoming, self.outgoing, server_hostname=host)
+        self.closed = False
+        self.close_requested = False
+        self.readers = 0
+
+    def _flush(self):
+        while self.outgoing.pending:
+            self.stream.sendall(self.outgoing.read(16384))
+
+    def _run(self, op):
+        while True:
+            rem = self.deadline - time.monotonic()
+            if rem <= 0:
+                raise TimeoutError('inner TLS deadline')
+            self.stream.settimeout(rem)
+            try:
+                res = op()
+                self._flush()
+                return res
+            except ssl.SSLWantWriteError:
+                self._flush()
+            except ssl.SSLWantReadError:
+                self._flush()
+                data = self.stream.recv(16384)
+                if data:
+                    self.incoming.write(data)
+                else:
+                    self.incoming.write_eof()
+
+    def do_handshake(self):
+        self._run(self.tls.do_handshake)
+
+    def sendall(self, data):
+        mv = memoryview(data)
+        while mv:
+            n = self._run(lambda: self.tls.write(mv[:16384]))
+            mv = mv[n:]
+
+    def recv(self, size):
+        if size == 0:
+            return b''
+        try:
+            return self._run(lambda: self.tls.read(size))
+        except (ssl.SSLZeroReturnError, ssl.SSLEOFError):
+            return b''
+
+    def settimeout(self, timeout):
+        self.stream.settimeout(timeout)
+
+    def close(self):
+        self.close_requested = True
+        if not self.closed and not self.readers:
+            self.closed = True
+            self.stream.close()
+
+    def makefile(self, mode='rb', buffering=None):
+        if mode != 'rb':
+            raise ValueError('read-only HTTP stream required')
+        outer = self
+        self.readers += 1
+
+        class _Reader(io.RawIOBase):
+            def readable(self):
+                return True
+
+            def readinto(self, buf):
+                data = outer.recv(len(buf))
+                buf[:len(data)] = data
+                return len(data)
+
+            def close(self):
+                if not self.closed:
+                    super().close()
+                    outer.readers -= 1
+                    if outer.close_requested:
+                        outer.close()
+
+        return io.BufferedReader(_Reader())
+
+
+class _MultiHopSocksBridgeServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def start_multihop_bridge(data_dir=None, cfg=None, host='127.0.0.1', port=0):
+    """Start loopback-only RFC 1928 SOCKS5 bridge tunneling into Ziokt Community Multi-Hop."""
+    _parse_loopback_or_host(host, loopback_only=True)
+    with _bridge_lock:
+        if _bridge_state['running'] and _bridge_state['server'] is not None:
+            return multihop_bridge_status()
+
+        class BridgeHandler(socketserver.BaseRequestHandler):
+            def handle(self):
+                sock = self.request
+                upstream = None
+                try:
+                    sock.settimeout(10)
+                    hdr = _recv_exact(sock, 2)
+                    if hdr[0] != 5:
+                        return
+                    methods = _recv_exact(sock, hdr[1])
+                    if 0 not in methods:
+                        sock.sendall(b'\x05\xff')
+                        return
+                    sock.sendall(b'\x05\x00')
+                    req = _recv_exact(sock, 4)
+                    if req[0] != 5 or req[1] != 1:
+                        sock.sendall(b'\x05\x07\x00\x01\x00\x00\x00\x00\x00\x00')
+                        return
+                    atyp = req[3]
+                    if atyp == 1:
+                        dest_host = socket.inet_ntop(socket.AF_INET, _recv_exact(sock, 4))
+                    elif atyp == 4:
+                        dest_host = socket.inet_ntop(socket.AF_INET6, _recv_exact(sock, 16))
+                    elif atyp == 3:
+                        ln = _recv_exact(sock, 1)[0]
+                        dest_host = _recv_exact(sock, ln).decode('ascii')
+                    else:
+                        sock.sendall(b'\x05\x08\x00\x01\x00\x00\x00\x00\x00\x00')
+                        return
+                    dest_port = struct.unpack('!H', _recv_exact(sock, 2))[0]
+
+                    active_cfg = load(data_dir=data_dir) if cfg is None else cfg
+                    upstream = connect_multihop(dest_host, dest_port, cfg=active_cfg, data_dir=data_dir)
+                    sock.sendall(b'\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x00')
+
+                    # Single-threaded select pump: strictly respects ziokt.peer_proxy.TLSStream's
+                    # single-thread SSLObject/MemoryBIO contract and handles TLS 1.3 control records.
+                    layers = []
+                    cur = upstream
+                    while hasattr(cur, 'stream'):
+                        layers.append(cur)
+                        cur = cur.stream
+                    root_sock = cur
+                    orig_deadlines = [getattr(l, 'deadline', time.monotonic() + 30) for l in layers]
+                    overall_deadline = min(orig_deadlines) if orig_deadlines else (time.monotonic() + 30)
+
+                    def _tls_has_buffered():
+                        for l in layers:
+                            if getattr(l, 'tls', None) is not None and l.tls.pending() > 0:
+                                return True
+                            if getattr(l, 'incoming', None) is not None and l.incoming.pending > 0:
+                                return True
+                        return False
+
+                    while time.monotonic() < overall_deadline:
+                        if _tls_has_buffered():
+                            rlist = [root_sock]
+                            if select.select([sock], [], [], 0)[0]:
+                                rlist.insert(0, sock)
+                        else:
+                            rem = max(0.05, min(0.5, overall_deadline - time.monotonic()))
+                            rlist, _, _ = select.select([sock, root_sock], [], [], rem)
+                        if sock in rlist:
+                            data = sock.recv(16384)
+                            if not data:
+                                break
+                            for l, dl in zip(layers, orig_deadlines):
+                                l.deadline = dl
+                            upstream.sendall(data)
+                        if root_sock in rlist:
+                            short_dl = min(overall_deadline, time.monotonic() + 0.15)
+                            for l in layers:
+                                l.deadline = short_dl
+                            try:
+                                data = upstream.recv(16384)
+                            except (TimeoutError, socket.timeout):
+                                continue
+                            finally:
+                                for l, dl in zip(layers, orig_deadlines):
+                                    l.deadline = dl
+                            if not data:
+                                break
+                            sock.sendall(data)
+                except Exception:
+                    try:
+                        sock.sendall(b'\x05\x05\x00\x01\x00\x00\x00\x00\x00\x00')
+                    except OSError:
+                        pass
+                finally:
+                    if upstream is not None:
+                        try:
+                            upstream.close()
+                        except Exception:
+                            pass
+
+        srv = _MultiHopSocksBridgeServer((host, int(port)), BridgeHandler)
+        actual_port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, name='zhicang-multihop-bridge', daemon=True)
+        t.start()
+        _bridge_state.update({
+            'running': True,
+            'host': host,
+            'port': actual_port,
+            'server': srv,
+            'data_dir': str(data_dir) if data_dir is not None else None,
+        })
+        return multihop_bridge_status()
+
+
+def stop_multihop_bridge():
+    with _bridge_lock:
+        srv = _bridge_state.get('server')
+        if srv is not None:
+            try:
+                srv.shutdown()
+                srv.server_close()
+            except Exception:
+                pass
+        _bridge_state.update({'running': False, 'port': 0, 'server': None, 'data_dir': None})
+        return multihop_bridge_status()
+
+
+def multihop_bridge_status():
+    return {
+        'running': bool(_bridge_state['running']),
+        'host': _bridge_state['host'],
+        'port': int(_bridge_state['port']),
+        'protocol': 'RFC 1928 SOCKS5 -> Ziokt peer-multihop (nested TLS 1.3)',
+    }
+
+
+def apply_bt_privacy(bt_cfg, cfg=None, data_dir=None, listen_port=0, probed=None, auto_start_bridge=False):
+    """Apply fail-closed Ziokt Multi-Hop / Tor / I2P / SOCKS5 privacy controls to libtorrent."""
     c = load(data_dir=data_dir) if cfg is None else cfg
     route = effective_route(c, data_dir=data_dir, probed=probed)
     out = dict(bt_cfg)
@@ -379,11 +899,47 @@ def apply_bt_privacy(bt_cfg, cfg=None, data_dir=None, listen_port=0, probed=None
         })
         return out, route
 
+    if route['transport'] == 'ziokt_multihop':
+        bport = int(route.get('proxy_port') or 0)
+        if not bport and auto_start_bridge:
+            bst = start_multihop_bridge(data_dir=data_dir, cfg=c)
+            bport = bst['port']
+            route = dict(route, proxy_host='127.0.0.1', proxy_port=bport)
+        if not bport:
+            # Fail-closed for BT until loopback SOCKS5 bridge is bound to Ziokt multi-hop
+            blocked_route = dict(route, blocked=True, reason='ziokt_multihop_socks_bridge_not_started')
+            out.update({
+                'anonymous_mode': True,
+                'enable_upnp': False,
+                'enable_natpmp': False,
+                'enable_lsd': False,
+                'enable_dht': False,
+                'listen_interfaces': f'127.0.0.1:{listen_port}',
+            })
+            return out, blocked_route
+        out.update({
+            'anonymous_mode': bool(c['force_anonymous_bt']),
+            'proxy_type': 2,  # libtorrent socks5 via loopback Ziokt Multi-Hop bridge
+            'proxy_hostname': '127.0.0.1',
+            'proxy_port': bport,
+            'proxy_hostnames': bool(c['remote_dns_only']),
+            'proxy_peer_connections': True,
+            'proxy_tracker_connections': True,
+            'enable_upnp': False,
+            'enable_natpmp': False,
+            'enable_lsd': False,
+            'enable_dht': False,
+            'enable_ip_notifier': False,
+        })
+        if c['bind_loopback_when_anonymous']:
+            out['listen_interfaces'] = f'127.0.0.1:{listen_port}'
+        return out, route
+
     if route['transport'] in ('tor_socks5', 'socks5'):
         has_auth = bool(c['socks5_username']) and route['transport'] == 'socks5'
         out.update({
             'anonymous_mode': bool(c['force_anonymous_bt']),
-            'proxy_type': 3 if has_auth else 2,  # libtorrent socks5_pw=3, socks5=2
+            'proxy_type': 3 if has_auth else 2,
             'proxy_hostname': route['proxy_host'],
             'proxy_port': int(route['proxy_port']),
             'proxy_hostnames': bool(c['remote_dns_only']),
@@ -392,7 +948,7 @@ def apply_bt_privacy(bt_cfg, cfg=None, data_dir=None, listen_port=0, probed=None
             'enable_upnp': False,
             'enable_natpmp': False,
             'enable_lsd': False,
-            'enable_dht': False,  # UDP DHT bypasses SOCKS5 and leaks real IP
+            'enable_dht': False,
             'enable_ip_notifier': False,
         })
         if has_auth:
@@ -484,20 +1040,22 @@ def _is_loopback_host(host):
         return False
 
 
-def fetch_url(url, data_dir=None, headers=None, timeout=30, cfg=None, probed=None):
-    """Fetch an HTTP/HTTPS URL through the active privacy route (fail-closed for non-loopback)."""
+def fetch_url(url, data_dir=None, headers=None, timeout=30, cfg=None, probed=None, method='GET', body=None, bypass_loopback=True):
+    """Fetch an HTTP/HTTPS URL through Ziokt Community Multi-Hop / Tor / I2P / SOCKS5 (fail-closed)."""
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme not in ('http', 'https'):
         raise ValueError('only http/https URLs supported')
     host = parsed.hostname or ''
     port = parsed.port or (443 if parsed.scheme == 'https' else 80)
-    hdrs = {'User-Agent': 'Ziokt-Library/1.2'}
+    hdrs = {'User-Agent': 'Ziokt-Library/1.4'}
     if headers:
         hdrs.update(headers)
+    req_method = method.upper()
+    if req_method not in ('GET', 'POST'):
+        raise ValueError('only GET/POST supported')
 
-    # Loopback requests never leave the machine
-    if _is_loopback_host(host):
-        req = urllib.request.Request(url, headers=hdrs)
+    if bypass_loopback and _is_loopback_host(host):
+        req = urllib.request.Request(url, data=body, headers=hdrs, method=req_method)
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=timeout) as r:
             return r.read()
 
@@ -505,18 +1063,42 @@ def fetch_url(url, data_dir=None, headers=None, timeout=30, cfg=None, probed=Non
     route = effective_route(c, data_dir=data_dir, probed=probed)
     if route['blocked']:
         raise PrivacyBlockedError(
-            f"反溯源保护已拦截明网外连（{route['reason']}）。请启动 Tor / Arti / I2P，或在隐私设置中显式开启允许明网。"
+            f"反溯源保护已拦截明网外连（{route['reason']}）。请配置 Ziokt 社区多跳代理节点，或启动 Tor / I2P，或在隐私设置中显式开启允许明网。"
         )
 
+    if route['transport'] == 'ziokt_multihop':
+        stream = connect_multihop(host, port, cfg=c, data_dir=data_dir, timeout=timeout)
+        deadline = time.monotonic() + timeout
+        conn_cls = http.client.HTTPSConnection if parsed.scheme == 'https' else http.client.HTTPConnection
+        conn = conn_cls(host, port, timeout=timeout)
+        try:
+            if parsed.scheme == 'https':
+                inner = _InnerMemoryBIOTLS(stream, host, deadline)
+                inner.do_handshake()
+                conn.sock = inner
+            else:
+                conn.sock = stream
+            path = parsed.path or '/'
+            if parsed.query:
+                path += '?' + parsed.query
+            conn.request(req_method, path, body=body, headers=hdrs)
+            resp = conn.getresponse()
+            resp_body = resp.read()
+            if resp.status >= 400:
+                raise OSError(f'HTTP {resp.status} via ziokt_multihop')
+            return resp_body
+        finally:
+            conn.close()
+
     if route['transport'] == 'clearnet':
-        req = urllib.request.Request(url, headers=hdrs)
+        req = urllib.request.Request(url, data=body, headers=hdrs, method=req_method)
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.read()
 
     if route['transport'] == 'i2p' and route.get('http_proxy_port'):
         proxy_url = f"http://{c['i2p_http_host']}:{route['http_proxy_port']}"
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({'http': proxy_url, 'https': proxy_url}))
-        req = urllib.request.Request(url, headers=hdrs)
+        req = urllib.request.Request(url, data=body, headers=hdrs, method=req_method)
         with opener.open(req, timeout=timeout) as r:
             return r.read()
 
@@ -535,12 +1117,12 @@ def fetch_url(url, data_dir=None, headers=None, timeout=30, cfg=None, probed=Non
             path = parsed.path or '/'
             if parsed.query:
                 path += '?' + parsed.query
-            conn.request('GET', path, headers=hdrs)
+            conn.request(req_method, path, body=body, headers=hdrs)
             resp = conn.getresponse()
-            body = resp.read()
+            resp_body = resp.read()
             if resp.status >= 400:
                 raise OSError(f'HTTP {resp.status} via {route["transport"]}')
-            return body
+            return resp_body
         finally:
             conn.close()
 
@@ -549,15 +1131,20 @@ def fetch_url(url, data_dir=None, headers=None, timeout=30, cfg=None, probed=Non
 
 def public_summary(st):
     """Non-sensitive summary safe for public status pages & MCP."""
+    mh = st['probe'].get('ziokt_multihop') or {}
     return {
         'mode': st['config']['mode'],
         'allow_clearnet_fallback': st['config']['allow_clearnet_fallback'],
+        'multihop_fallback_to_onion': st['config'].get('multihop_fallback_to_onion', True),
         'force_anonymous_bt': st['config']['force_anonymous_bt'],
         'remote_dns_only': st['config']['remote_dns_only'],
         'transport': st['route']['transport'],
         'anonymous': st['route']['anonymous'],
         'blocked': st['route']['blocked'],
         'reason': st['route']['reason'],
+        'ziokt_multihop_ready': bool(st['probe'].get('ziokt_multihop_ready')),
+        'ziokt_multihop_hops': int(mh.get('hop_count', 0)),
+        'ziokt_multihop_source': mh.get('source', 'unconfigured'),
         'tor_ready': st['probe']['tor_socks_ready'],
         'i2p_ready': st['probe']['i2p_sam_ready'] or st['probe']['i2p_http_ready'],
         'custom_socks5_ready': st['probe']['custom_socks5_ready'],
@@ -575,7 +1162,9 @@ def status(data_dir=None, path=None):
         'config': safe_cfg,
         'probe': p,
         'route': r,
+        'multihop_bridge': multihop_bridge_status(),
         'guidance': {
+            'ziokt_multihop': '默认启用 Ziokt 社区多跳代理（2..4 跳嵌套 TLS 1.3 `ziokt.peer_proxy` / `ziokt.peer_directory`），配置 2..4 个社区代理跳点或 discovery.json 即可直连；无多跳节点时自动回退至 Tor/I2P，绝不静默暴露真实 IP。',
             'tor_install': 'apt install tor / brew install tor / winget install TorProject.TorBrowser / pkg install tor',
             'arti_install': 'cargo install arti (Rust Tor client on 127.0.0.1:9150)',
             'i2p_install': 'apt install i2pd / brew install i2pd / winget install PurpleI2P.i2pd / pkg install i2pd',

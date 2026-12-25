@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>知藏 · 桌面客户端 (qBittorrent 风格工作台 1.3)</title>
+<title>知藏 · 桌面客户端 (qBittorrent 风格工作台 1.4)</title>
 <link rel="alternate" type="application/atom+xml" title="Ziokt Atom" href="/feeds/all.atom">
 <style>
 :root{--bg:#f4f5f2;--panel:#ffffff;--bar:#edf1ee;--border:#d4ddd7;--fg:#17322e;--muted:#5a706b;--accent:#156653;--hover:#e7f3ee;--sel:#d8ece4}
@@ -49,7 +49,7 @@ pre{margin:6px 0 0;background:var(--bar);border:1px solid var(--border);border-r
 </style>
 <body>
 <div class="toolbar">
-  <b>◩ 知藏 1.3</b>
+  <b>◩ 知藏 1.4</b>
   <button id="btnRefresh" class="primary" data-i18n="btn.refresh">刷新</button>
   <button id="btnScrub" data-i18n="btn.scrub">位腐烂巡检</button>
   <button id="btnCsv" data-i18n="btn.export_csv">导出 CSV</button>
@@ -95,7 +95,7 @@ pre{margin:6px 0 0;background:var(--bar);border:1px solid var(--border);border-r
         <div class="tab" data-tab="tReader" data-i18n="tab.reader">馆藏阅读器</div>
         <div class="tab" data-tab="tNews" data-i18n="tab.news">新闻组 & RSS</div>
         <div class="tab" data-tab="tTasks" data-i18n="tab.tasks">Save Anna 任务</div>
-        <div class="tab" data-tab="tPrivacy" data-i18n="tab.privacy">匿名反溯源 (Tor/I2P)</div>
+        <div class="tab" data-tab="tPrivacy" data-i18n="tab.privacy">匿名反溯源 (Ziokt多跳/Tor/I2P)</div>
         <div class="tab" data-tab="tPolicy" data-i18n="tab.policy">限速与 NAT</div>
         <div class="tab" data-tab="tElephant" data-i18n="tab.elephant">Elephant 纠删冷备</div>
         <div class="tab" data-tab="tMigrate" data-i18n="tab.migrate">搬运 & 迁移</div>
@@ -149,7 +149,7 @@ pre{margin:6px 0 0;background:var(--bar);border:1px solid var(--border);border-r
       <div class="tabpane" id="tPrivacy">
         <div class="grid" id="privGrid"></div>
         <div class="formrow">
-          <label>匿名模式 <select id="privMode"><option value="auto_onion">自动匿名优先 (默认断网防泄露)</option><option value="tor_strict">严格 Tor</option><option value="i2p_strict">严格 I2P</option><option value="socks5">自定义 SOCKS5</option><option value="clearnet_opt_in">显式明网</option></select></label>
+          <label>匿名模式 <select id="privMode"><option value="ziokt_multihop">Ziokt 社区多跳代理 (默认 · 断网防泄露)</option><option value="auto_onion">自动匿名优先 (多跳/Tor/I2P)</option><option value="tor_strict">严格 Tor</option><option value="i2p_strict">严格 I2P</option><option value="socks5">自定义 SOCKS5</option><option value="clearnet_opt_in">显式明网</option></select></label>
           <label>Tor 端口 <input type="number" id="privTorPort" value="9050" style="width:78px"></label>
           <label>I2P SAM <input type="number" id="privI2pPort" value="7656" style="width:78px"></label>
           <label>SOCKS5 <input type="number" id="privSocksPort" value="0" style="width:78px"></label>
@@ -395,7 +395,7 @@ async function refreshAll(){
   }
   const height=mesh?.height??chSt?.tip_height
   const rt=priv?.route||priv||{}
-  const shield=rt.blocked?(i18nMap['sb.shield_blocked']||'⛔ 反溯源拦截'):rt.transport==='tor_socks5'?(i18nMap['sb.shield_tor']||'🛡 Tor 匿名'):rt.transport==='i2p'?(i18nMap['sb.shield_i2p']||'🛡 I2P 匿名'):rt.transport==='socks5'?(i18nMap['sb.shield_socks5']||'🛡 SOCKS5'):(i18nMap['sb.shield_clear']||'⚠ 明网')
+  const shield=rt.blocked?(i18nMap['sb.shield_blocked']||'⛔ 反溯源拦截'):rt.transport==='ziokt_multihop'?((i18nMap['sb.shield_multihop']||'🛡 Ziokt 社区多跳')+` (${rt.hops||2}h)`):rt.transport==='tor_socks5'?(i18nMap['sb.shield_tor']||'🛡 Tor 匿名'):rt.transport==='i2p'?(i18nMap['sb.shield_i2p']||'🛡 I2P 匿名'):rt.transport==='socks5'?(i18nMap['sb.shield_socks5']||'🛡 SOCKS5'):(i18nMap['sb.shield_clear']||'⚠ 明网')
   kv($('generalGrid'),[
    ['知藏 / Ziokt',(ident?.payload?.version||'—')+' · Library & Netnews'],
    ['Platform',(plat?.system||'')+' / '+(plat?.machine||'')+' (Py '+(plat?.python||'')+')'],
@@ -407,7 +407,7 @@ async function refreshAll(){
 
   if(priv){
    const pr=priv.probe||{}, cf=priv.config||{}
-   kv($('privGrid'),[['Route',shield],['Fail-Closed',rt.blocked?'Blocked':'Active'],['Tor SOCKS5',pr.tor_socks_ready?'Ready':'Offline'],['I2P SAM',pr.i2p_sam_ready?'Ready':'Offline']])
+   kv($('privGrid'),[['Route',shield],['Ziokt Multi-Hop',pr.ziokt_multihop_ready?`Ready (${pr.ziokt_multihop?.hop_count||2} hops)`:'Unconfigured'],['Tor SOCKS5',pr.tor_socks_ready?'Ready':'Offline'],['I2P SAM',pr.i2p_sam_ready?'Ready':'Offline']])
    if(!privLoaded&&cf.mode){privLoaded=true;$('privMode').value=cf.mode;$('privTorPort').value=cf.tor_socks_port||9050;$('privI2pPort').value=cf.i2p_sam_port||7656;$('privSocksPort').value=cf.socks5_port||0;$('privClearFb').checked=!!cf.allow_clearnet_fallback}
   }
 

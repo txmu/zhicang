@@ -21,7 +21,7 @@ if not targets:raise ValueError('empty plan')
 policy_file=bt_policy.policy_path(root)
 active_policy=bt_policy.load(policy_file)
 base_cfg=bt_policy.session_settings(active_policy,listen_interfaces='0.0.0.0:48851')
-priv_cfg,route=privacy.apply_bt_privacy(base_cfg,data_dir=root,listen_port=48851)
+priv_cfg,route=privacy.apply_bt_privacy(base_cfg,data_dir=root,listen_port=48851,auto_start_bridge=True)
 stopping=False
 def stop(*args):
     global stopping
@@ -32,7 +32,7 @@ while route['blocked'] and not stopping:
     tmp=root/'report.tmp';tmp.write_text(json.dumps(report),encoding='utf-8');tmp.replace(root/'report.json')
     time.sleep(5)
     active_policy=bt_policy.load(policy_file)
-    priv_cfg,route=privacy.apply_bt_privacy(bt_policy.session_settings(active_policy,listen_interfaces='0.0.0.0:48851'),data_dir=root,listen_port=48851)
+    priv_cfg,route=privacy.apply_bt_privacy(bt_policy.session_settings(active_policy,listen_interfaces='0.0.0.0:48851'),data_dir=root,listen_port=48851,auto_start_bridge=True)
 if stopping:
     raise SystemExit(0)
 session=lt.session(priv_cfg)

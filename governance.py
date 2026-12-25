@@ -429,3 +429,110 @@ def status(data_dir):
             for p in st.get('proposals', [])[-30:]
         ],
     }
+
+
+def _is_valid_validator_pubkey(pk: str) -> bool:
+    if not isinstance(pk, str):
+        return False
+    s = pk.strip()
+    if not s or 'REPLACE_WITH' in s.upper() or 'PLACEHOLDER' in s.upper():
+        return False
+    if len(s) == 64 and all(c in '0123456789abcdef' for c in s.lower()):
+        return True
+    if s.startswith('-----BEGIN PUBLIC KEY-----') and s.endswith('-----END PUBLIC KEY-----') and len(s) >= 80:
+        return True
+    return False
+
+
+def validate_federation_genesis(doc: dict):
+    """Strictly validate a multi-validator federation genesis document; reject placeholders."""
+    if not isinstance(doc, dict):
+        raise ValueError('federation genesis must be an object')
+    if doc.get('template_only') is True:
+        raise ValueError('template_only federation genesis cannot be launched without real steward keys')
+    vals = doc.get('genesis_validators')
+    if not isinstance(vals, list) or len(vals) < 2:
+        raise ValueError('federation genesis requires at least 2 independent validators')
+    seen = set()
+    cleaned = []
+    for idx, v in enumerate(vals):
+        if not isinstance(v, dict):
+            raise ValueError(f'invalid validator entry #{idx}')
+        pk = str(v.get('public_key', '')).strip()
+        if not _is_valid_validator_pubkey(pk):
+            raise ValueError(f'validator #{idx} public_key is missing, malformed, or placeholder')
+        fp = _key_fp(pk)
+        if fp in seen:
+            raise ValueError(f'duplicate validator public_key at #{idx}')
+        seen.add(fp)
+        stake = int(v.get('stake', 1000))
+        if stake < 1 or stake > 10**9:
+            raise ValueError(f'invalid stake at #{idx}')
+        cleaned.append({
+            'label': str(v.get('label') or f'steward-{idx + 1}')[:80],
+            'public_key': pk.lower() if len(pk) == 64 else pk,
+            'stake': stake,
+        })
+    quorum = int(doc.get('quorum_threshold', 2))
+    if quorum < 2 or quorum > len(cleaned):
+        raise ValueError(f'quorum_threshold must be 2..{len(cleaned)}')
+    return {
+        'schema': 'zhicang.federation-genesis.v2',
+        'template_only': False,
+        'ready_for_launch': True,
+        'quorum_threshold': quorum,
+        'genesis_validators': cleaned,
+    }
+
+
+def init_federation_genesis(validators, quorum_threshold=2):
+    """Build and strictly validate a launch-ready multi-validator federation genesis config."""
+    doc = {
+        'schema': 'zhicang.federation-genesis.v2',
+        'template_only': False,
+        'ready_for_launch': True,
+        'quorum_threshold': int(quorum_threshold),
+        'genesis_validators': list(validators),
+    }
+    return validate_federation_genesis(doc)
+
+
+def apply_federation_genesis(data_dir, doc):
+    """Apply a validated multi-validator federation genesis to local governance state."""
+    valid = validate_federation_genesis(doc)
+    now = int(time.time())
+    with lock:
+        st = load(data_dir)
+        for v in valid['genesis_validators']:
+            pk = v['public_key']
+            fp = _key_fp(pk)
+            if not any(x['fingerprint'] == fp for x in st['publishers']):
+                st['publishers'].append({
+                    'id': fp[:16],
+                    'public_key': pk,
+                    'fingerprint': fp,
+                    'label': v['label'],
+                    'role': 'federation-steward',
+                    'added_at': now,
+                    'proposal_id': 'federation-genesis',
+                })
+            existing_v = next((x for x in st['validators'] if x['fingerprint'] == fp), None)
+            if existing_v:
+                existing_v['status'] = 'active'
+                existing_v['stake'] = v['stake']
+                existing_v['label'] = v['label']
+            else:
+                st['validators'].append({
+                    'id': fp[:16],
+                    'public_key': pk,
+                    'fingerprint': fp,
+                    'stake': v['stake'],
+                    'label': v['label'],
+                    'status': 'active',
+                    'added_at': now,
+                })
+            if fp in st['revoked']:
+                st['revoked'].remove(fp)
+        st['quorum_threshold'] = valid['quorum_threshold']
+        _save(data_dir, st)
+    return status(data_dir)

@@ -357,6 +357,11 @@ class Server(BaseHTTPRequestHandler):
             if action == "privacy":
                 if not d:
                     return self.reply(privacy.status(root))
+                op = d.get("op", "")
+                if op == "bridge_start":
+                    return self.reply(privacy.start_multihop_bridge(data_dir=root, host="127.0.0.1", port=int(d.get("port", 0))))
+                if op == "bridge_stop":
+                    return self.reply(privacy.stop_multihop_bridge())
                 return self.reply(privacy.save(d, data_dir=root))
             if action == "i18n":
                 op = d.get("op", "")
@@ -393,6 +398,8 @@ class Server(BaseHTTPRequestHandler):
                     return self.reply(reader_hub.manage_collection(lib, d["action"], collection_id=d.get("collection_id", ""), name=d.get("name", ""), book_id=d.get("book_id", ""), revision=d.get("revision")))
                 if op == "localize_book":
                     return self.reply(reader_hub.set_book_localized_metadata(lib, d["id"], d["localized_metadata"], primary_language=d.get("language", "")))
+                if op == "set_visibility":
+                    return self.reply(reader_hub.set_book_visibility(lib, d["id"], d["visibility"]))
                 raise ValueError("unsupported reader op")
             if action == "news":
                 op = d.get("op", "groups")
@@ -410,6 +417,16 @@ class Server(BaseHTTPRequestHandler):
                     return self.reply(reader_hub.mark_article_read(lib, d["id"], is_read=bool(d.get("is_read", True))))
                 if op == "search":
                     return self.reply(reader_hub.search_articles(lib, d.get("q", ""), limit=int(d.get("limit", 50))))
+                if op == "peers":
+                    return self.reply(reader_hub.list_news_peers(lib, root))
+                if op == "peer_add":
+                    return self.reply(reader_hub.register_news_peer(lib, root, d["public_key"], groups=d.get("groups"), url=d.get("url", ""), label=d.get("label", "")))
+                if op == "peer_remove":
+                    return self.reply(reader_hub.remove_news_peer(lib, root, d["public_key"]))
+                if op == "sync_import":
+                    return self.reply(reader_hub.import_news_events(lib, root, d["events"], peer_pubkey=d.get("peer_pubkey", ""), new_cursor=d.get("cursor")))
+                if op == "sync_pull":
+                    return self.reply(reader_hub.sync_news_from_peer(lib, root, d["target"], max_rounds=int(d.get("max_rounds", 10))))
                 if op == "nntp_start":
                     return self.reply(reader_hub.start_nntp_server(lib, host="127.0.0.1", port=int(d.get("port", 8119))))
                 if op == "nntp_stop":
@@ -461,9 +478,13 @@ class Server(BaseHTTPRequestHandler):
                         except Exception:
                             pass
                     return self.reply(prop)
+                if op == "apply_genesis":
+                    return self.reply(governance.apply_federation_genesis(root, d["genesis"]))
                 raise ValueError("unsupported governance op")
             if action == "chain-anchor":
                 return self.reply(chain_node.anchor_catalog(root, load()))
+            if action == "chain-attest":
+                return self.reply(chain_node.attest_block(root, d["block_hash"], chain=d.get("chain")))
             if action == "chain-sync":
                 if "peer_url" in d:
                     return self.reply(chain_node.sync_from_peer(root, d["peer_url"], chain=d.get("chain")))
@@ -485,9 +506,17 @@ class Server(BaseHTTPRequestHandler):
                     bid = d["book_id"]
                     row = lib.one("select title from books where id=?", bid)
                     raw = lib.read(bid)
-                    return self.reply(elephant.store_erasure_object(root, raw, label=row["title"], k=d.get("k"), m=d.get("m")))
+                    return self.reply(elephant.store_erasure_object(root, raw, label=row["title"], k=d.get("k"), m=d.get("m"), distribute=bool(d.get("distribute", False))))
+                if op == "distribute":
+                    return self.reply(elephant.distribute_erasure_object(root, d["object_sha256"], prune_non_assigned_local=bool(d.get("prune_non_assigned_local", False))))
+                if op == "domains":
+                    return self.reply({"domains": elephant.list_fault_domains(root)})
+                if op == "domain_add":
+                    return self.reply(elephant.register_fault_domain(root, d["id"], d["fault_domain"], d["endpoint"], kind=d.get("kind", "http_peer"), token=d.get("token", ""), capacity_bytes=int(d.get("capacity_bytes", 0))))
+                if op == "domain_remove":
+                    return self.reply(elephant.remove_fault_domain(root, d["id"]))
                 if op == "recover_book":
-                    _, info = elephant.recover_erasure_object(root, d["object_sha256"], repair=bool(d.get("repair", True)))
+                    _, info = elephant.recover_erasure_object(root, d["object_sha256"], repair=bool(d.get("repair", True)), fetch_remote=bool(d.get("fetch_remote", True)))
                     return self.reply(info)
                 if op == "repair_all":
                     return self.reply(elephant.audit_and_repair_stripes(root, repair=bool(d.get("repair", True))))
@@ -630,11 +659,30 @@ class Server(BaseHTTPRequestHandler):
         if self.path=="/api/ecosystem":return self.reply(migrator.ecosystem_tools())
         if self.path=="/api/cbb":return self.reply({"messages": ziokt_instance.cbb_list(root)})
         if self.path=="/api/elephant/stripes":return self.reply({"stripes": elephant.list_stripes(root)})
+        if clean_p.startswith("/api/elephant-shard/"):
+            import secrets as _sec
+            auth = self.headers.get("Authorization", "")
+            tok = auth[7:] if auth.startswith("Bearer ") else ""
+            if not (tok and _sec.compare_digest(tok, lib.key)):
+                return self.send_error(403)
+            sh_id = clean_p.rsplit("/", 1)[1]
+            try:
+                raw_sh = elephant.get_shard(root, sh_id)
+            except (FileNotFoundError, ValueError):
+                return self.send_error(404)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(raw_sh)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw_sh)
+            return
         if self.path=="/api/chain/status":return self.reply(chain_node.status(root))
+        if self.path=="/api/chain/forks":return self.reply(chain_node.list_forks_and_equivocations(root))
         if clean_p=="/api/chain/export":
             from urllib.parse import urlsplit, parse_qs
             qs = parse_qs(urlsplit(self.path).query)
-            return self.reply(chain_node.export_blocks(root, from_height=int(qs.get("from_height", ["0"])[0]), limit=int(qs.get("limit", ["50"])[0]), chain=qs.get("chain", [None])[0]))
+            return self.reply(chain_node.export_blocks(root, from_height=int(qs.get("from_height", ["0"])[0]), limit=int(qs.get("limit", ["50"])[0]), chain=qs.get("chain", [None])[0], include_forks=qs.get("include_forks", ["0"])[0] == "1"))
         if self.path=="/api/mesh":return self.reply(mesh_status() or {})
         if self.path=="/api/bt-policy":return self.reply(current_bt_policy())
         if self.path=="/api/attestations":return self.reply(current_attestations())
@@ -739,22 +787,38 @@ class Server(BaseHTTPRequestHandler):
                 return self.reply(reader_hub.get_article(lib, qs.get("id", [""])[0], mark_read=False))
             except (ValueError, PermissionError) as exc:
                 return self.reply({"error": str(exc)}, 404)
+        if clean_p == "/api/news/sync/export":
+            from urllib.parse import urlsplit, parse_qs
+            qs = parse_qs(urlsplit(self.path).query)
+            try:
+                return self.reply(reader_hub.export_news_events(lib, after=int(qs.get("after", ["0"])[0]), limit=int(qs.get("limit", ["64"])[0])))
+            except (ValueError, PermissionError) as exc:
+                return self.reply({"error": str(exc)}, 400)
         if clean_p == "/feeds/subscriptions.opml":
+            import secrets as _sec
+            auth = self.headers.get("Authorization", "")
+            tok = auth[7:] if auth.startswith("Bearer ") else ""
+            include_priv = bool(tok and _sec.compare_digest(tok, lib.key))
             base_url = f"http://{self.headers.get('Host', f'127.0.0.1:{PORT}')}"
-            body = reader_hub.render_opml(lib, base_url)
+            body = reader_hub.render_opml(lib, base_url, include_private=include_priv)
             self.send_response(200)
             self.send_header("Content-Type", "text/x-opml; charset=utf-8")
+            self.send_header("Vary", "Authorization")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
             return
         if clean_p.startswith("/feeds/") and "." in clean_p[7:]:
+            import secrets as _sec
             from urllib.parse import urlsplit, parse_qs
             name_part = clean_p[7:]
             src_name, fmt_name = name_part.rsplit(".", 1)
             if src_name in ("all", "library", "netnews") and fmt_name in ("atom", "rss", "json"):
                 try:
+                    auth = self.headers.get("Authorization", "")
+                    tok = auth[7:] if auth.startswith("Bearer ") else ""
+                    include_priv = bool(tok and _sec.compare_digest(tok, lib.key))
                     qs = parse_qs(urlsplit(self.path).query)
                     base_url = f"http://{self.headers.get('Host', f'127.0.0.1:{PORT}')}/library"
                     body, ctype, etag = reader_hub.render_feed(
@@ -765,6 +829,7 @@ class Server(BaseHTTPRequestHandler):
                         group=qs.get("group", [""])[0],
                         limit=int(qs.get("limit", ["30"])[0]),
                         offset=int(qs.get("offset", ["0"])[0]),
+                        include_private=include_priv,
                     )
                     if self.headers.get("If-None-Match") == etag:
                         self.send_response(304)
@@ -773,6 +838,7 @@ class Server(BaseHTTPRequestHandler):
                     self.send_response(200)
                     self.send_header("Content-Type", ctype)
                     self.send_header("ETag", etag)
+                    self.send_header("Vary", "Authorization")
                     self.send_header("Cache-Control", "no-store")
                     self.send_header("Content-Length", str(len(body)))
                     self.end_headers()
@@ -904,7 +970,7 @@ if __name__ == "__main__":
             url,
             data_dir=root,
             headers={
-                "User-Agent": "Ziokt-Library/1.3",
+                "User-Agent": "Ziokt-Library/1.4",
                 "Accept": "application/json",
             },
             timeout=30,

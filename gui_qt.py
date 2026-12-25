@@ -1,4 +1,4 @@
-"""Native Qt6 (PySide6 / PyQt6) desktop client modeled on qBittorrent's 3-pane layout (v1.3.0)."""
+"""Native Qt6 (PySide6 / PyQt6) desktop client modeled on qBittorrent's 3-pane layout (v1.4.0)."""
 import base64
 import json
 import threading
@@ -197,7 +197,8 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
         self.lbl_priv = QtWidgets.QLabel('...')
         self.cb_priv_mode = QtWidgets.QComboBox()
         for code, lbl in [
-            ('auto_onion', 'auto_onion (Tor → I2P → SOCKS5, Fail-Closed)'),
+            ('ziokt_multihop', 'ziokt_multihop (Default: Ziokt Community Multi-Hop → Onion, Fail-Closed)'),
+            ('auto_onion', 'auto_onion (Ziokt Multi-Hop → Tor → I2P → SOCKS5, Fail-Closed)'),
             ('tor_strict', 'tor_strict'),
             ('i2p_strict', 'i2p_strict'),
             ('socks5', 'socks5'),
@@ -574,7 +575,7 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
             cfg = priv.get('config') or {}
             if cfg and not getattr(self, '_priv_loaded', False):
                 self._priv_loaded = True
-                idx = self.cb_priv_mode.findData(cfg.get('mode', 'auto_onion'))
+                idx = self.cb_priv_mode.findData(cfg.get('mode', 'ziokt_multihop'))
                 if idx >= 0:
                     self.cb_priv_mode.setCurrentIndex(idx)
                 self.sp_tor_port.setValue(int(cfg.get('tor_socks_port', 9050)))
@@ -903,7 +904,7 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
         if not self._ensure_key(): return
         try:
             self.client.save_privacy({
-                'mode': self.cb_priv_mode.currentData() or 'auto_onion',
+                'mode': self.cb_priv_mode.currentData() or 'ziokt_multihop',
                 'tor_socks_port': self.sp_tor_port.value(),
                 'i2p_sam_port': self.sp_i2p_port.value(),
                 'socks5_port': self.sp_socks_port.value(),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zhicang v1.3.0 full-featured command-line client (Library, Reader, Netnews, Feeds, i18n)."""
+"""Zhicang v1.4.0 full-featured command-line client (Library, Reader, Netnews, Feeds, Privacy Multi-Hop, i18n)."""
 import argparse
 import json
 import os
@@ -30,7 +30,7 @@ def _out(obj, as_json: bool, formatter=None):
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog='zhicang-cli', description='Zhicang / Ziokt Library & Netnews CLI (v1.3.0)')
+    ap = argparse.ArgumentParser(prog='zhicang-cli', description='Zhicang / Ziokt Library & Netnews CLI (v1.4.0)')
     ap.add_argument('--url', default='', help='Zhicang daemon URL (default http://127.0.0.1:8791)')
     ap.add_argument('--key', default='', help='Admin key (auto-detected from local data_dir if omitted)')
     ap.add_argument('--data-dir', default=os.getenv('ZC_DATA', ''), help='Local Zhicang data directory')
@@ -102,6 +102,10 @@ def main(argv=None) -> int:
     pl_loc.add_argument('--title', required=True)
     pl_loc.add_argument('--subtitle', default='')
 
+    pl_vis = lsub.add_parser('visibility', help='Set local feed visibility for a book (private or public)')
+    pl_vis.add_argument('book_id')
+    pl_vis.add_argument('visibility', choices=['private', 'public'])
+
     # Newsgroups (Ziokt Netnews + Loopback NNTP)
     p_news = sub.add_parser('news', help='Ziokt Netnews discussion spaces & loopback RFC 3977 NNTP')
     nsub = p_news.add_subparsers(dest='news_cmd', required=True)
@@ -140,6 +144,27 @@ def main(argv=None) -> int:
     pn_nntp.add_argument('action', choices=['start', 'stop', 'status'])
     pn_nntp.add_argument('--port', type=int, default=8119)
 
+    nsub.add_parser('peers', help='List pinned Netnews federation peers and incremental sync cursors')
+
+    pn_pa = nsub.add_parser('peer-add', help='Pin an authorized Netnews federation peer')
+    pn_pa.add_argument('public_key', help='64-hex Ed25519 Fabric node public key')
+    pn_pa.add_argument('--url', default='')
+    pn_pa.add_argument('--groups', default='saveanna.general,saveanna.endangered,zhicang.library,zhicang.governance')
+    pn_pa.add_argument('--label', default='')
+
+    pn_sync = nsub.add_parser('sync', help='Incrementally sync signed Netnews articles from a pinned peer')
+    pn_sync.add_argument('target', help='Pinned peer public key or URL')
+
+    # Privacy & Ziokt Community Multi-Hop Proxy
+    p_priv = sub.add_parser('privacy', help='Inspect or configure default Ziokt Community Multi-Hop / Tor / I2P privacy routing')
+    psub = p_priv.add_subparsers(dest='priv_cmd', required=False)
+    psub.add_parser('status', help='Show active privacy route and Ziokt Multi-Hop probe status')
+    pp_mode = psub.add_parser('mode', help='Switch privacy routing mode')
+    pp_mode.add_argument('mode', choices=['ziokt_multihop', 'auto_onion', 'tor_strict', 'i2p_strict', 'socks5', 'clearnet_opt_in'])
+    pp_br = psub.add_parser('bridge', help='Start or stop loopback SOCKS5 bridge to Ziokt Community Multi-Hop')
+    pp_br.add_argument('action', choices=['start', 'stop'])
+    pp_br.add_argument('--port', type=int, default=0)
+
     # RSS / Atom / JSON Feed / OPML
     p_feeds = sub.add_parser('feeds', help='Native Atom/RSS/JSON/OPML feeds & anonymous external RSS/Atom reader')
     fsub = p_feeds.add_subparsers(dest='feeds_cmd', required=True)
@@ -150,6 +175,7 @@ def main(argv=None) -> int:
     pf_exp.add_argument('--source', choices=['all', 'library', 'netnews', 'opml'], default='all')
     pf_exp.add_argument('--format', choices=['atom', 'rss', 'json'], default='atom')
     pf_exp.add_argument('--group', default='')
+    pf_exp.add_argument('--include-private', action='store_true', help='Authenticate with admin.key to include private books')
 
     pf_sub = fsub.add_parser('subscribe', help='Subscribe to an external RSS/Atom/JSON feed URL')
     pf_sub.add_argument('url')
@@ -245,6 +271,8 @@ def main(argv=None) -> int:
             if args.subtitle:
                 entry['subtitle'] = args.subtitle
             _out(client._post('/api/reader', {'op': 'localize_book', 'id': args.book_id, 'localized_metadata': {args.locale_tag: entry}}, auth=True), args.json)
+        elif lc == 'visibility':
+            _out(client._post('/api/reader', {'op': 'set_visibility', 'id': args.book_id, 'visibility': args.visibility}, auth=True), args.json)
         return 0
 
     if args.cmd == 'news':
@@ -296,6 +324,23 @@ def main(argv=None) -> int:
                 _out(client._post('/api/news', {'op': 'nntp_start', 'port': args.port}, auth=True), args.json)
             else:
                 _out(client._post('/api/news', {'op': 'nntp_stop'}, auth=True), args.json)
+        elif nc == 'peers':
+            _out(client._post('/api/news', {'op': 'peers'}, auth=True), args.json)
+        elif nc == 'peer-add':
+            _out(client._post('/api/news', {'op': 'peer_add', 'public_key': args.public_key, 'url': args.url, 'groups': args.groups, 'label': args.label}, auth=True), args.json)
+        elif nc == 'sync':
+            _out(client._post('/api/news', {'op': 'sync_pull', 'target': args.target}, auth=True), args.json)
+        return 0
+
+    if args.cmd == 'privacy':
+        pc = args.priv_cmd or 'status'
+        if pc == 'status':
+            _out(client._get('/api/privacy'), args.json)
+        elif pc == 'mode':
+            _out(client._post('/api/privacy', {'mode': args.mode}, auth=True), args.json)
+        elif pc == 'bridge':
+            op = 'bridge_start' if args.action == 'start' else 'bridge_stop'
+            _out(client._post('/api/privacy', {'op': op, 'port': args.port}, auth=True), args.json)
         return 0
 
     if args.cmd == 'feeds':
@@ -310,7 +355,10 @@ def main(argv=None) -> int:
             else:
                 q = ('?group=' + urllib.parse.quote(args.group)) if args.group else ''
                 path = f'/feeds/{args.source}.{args.format}{q}'
-            req = urllib.request.Request(client.base_url + path)
+            headers = {}
+            if getattr(args, 'include_private', False) and client.admin_key:
+                headers['Authorization'] = 'Bearer ' + client.admin_key
+            req = urllib.request.Request(client.base_url + path, headers=headers)
             with client._opener.open(req, timeout=15) as r:
                 sys.stdout.write(r.read().decode('utf-8'))
         elif fc == 'subscribe':

@@ -104,6 +104,9 @@ def status_bar_summary(snap, locale='zh-CN', data_dir=None):
     transport = route.get('transport', 'blocked')
     if route.get('blocked'):
         shield = i18n.t('sb.shield_blocked', loc, data_dir=data_dir)
+    elif transport == 'ziokt_multihop':
+        hops = route.get('hops', 2)
+        shield = f"{i18n.t('sb.shield_multihop', loc, data_dir=data_dir)} ({hops}h)"
     elif transport == 'tor_socks5':
         shield = i18n.t('sb.shield_tor', loc, data_dir=data_dir)
     elif transport == 'i2p':

@@ -1,4 +1,18 @@
-# 知藏 1.3.0 · Ziokt Library & Netnews
+# 知藏 1.4.0 · Ziokt Library, Netnews & Community Multi-Hop
+
+### 1.4.0 新增与审计修复：默认 Ziokt 社区多跳代理、生产级多验证者共识与分叉重组、Elephant 跨故障域调度、Netnews 跨节点同步与 ZSA 通用打包修复
+
+- **修复 1.3.0 ZSA 打包缺陷（`build_release.py`）**：彻底移除旧 8 MiB 时代遗留的 `native/etp` ZIP-LZMA (`compress_type=14`) 特例，全包统一采用标准 `ZIP_DEFLATED`（PKZIP 2.0），确保 Linux / macOS / Windows / FreeBSD 原生 `unzip` 与 Python `zipfile` 100% 完整解压且 `identity.verify_release()` 零缺失通过；并在打包末尾内置自动化解压复验门禁。
+- **默认代理模式切换为 Ziokt 社区多跳代理（`privacy.py`）**：直接集成 Ziokt 原生 `ziokt.peer_proxy`（2–4 跳嵌套 TLS 1.3 `MemoryBIO` + 证书指纹钉扎）与 `ziokt.peer_directory`（签名社区对等发现 + ANO 路由准入），并内置回环 RFC 1928 SOCKS5 桥接（`MultiHopSocksBridge`）供 BitTorrent / `libtorrent` 无缝复用；默认模式为 `ziokt_multihop`（无可用多跳节点时自动回退至 Tor / I2P，严守 Fail-Closed 绝不静默泄露明网 IP）。
+- **生产级纯 Python 多验证者共识、权限校验与分叉处理（`chain_node.py` + `governance.py`）**：
+  - 区块头包含规范化 SHA-256 Merkle `tx_root`、`validator_set_hash`、Ed25519 提议者签名（`Ziokt/Zhicang/chain-block/v1`）与多验证者提交见证（`Ziokt/Zhicang/chain-commit/v1`）。
+  - 导入校验严格核对区块哈希、交易哈希与签名、提议者/见证者/发布者权限及撤销列表、M-of-N 法定门限与权益累计权重（防伪造权重），并对同高双签（Equivocation）实时落盘密码学证据（`equivocations` 表）。
+  - 维护完整候选分叉库（`block_store` + `tx_store`），基于确定性 PoS 重链 + 高度 + 字典序分叉选择规则执行原子链重组（Reorg），并受 `≥2/3` 权益终局检查点（`finalized_height`）保护；`SaveAnna-federation.json` 明确标注模板状态，新增 `governance.validate_federation_genesis` / `init_federation_genesis` 严禁占位公钥启动。
+- **Elephant 跨故障域调度与入库自动 RS(4,2) 编码（`elephant.py` + `library.py`）**：新增 `auto_erasure_on_ingest`（默认对 `≤32 MiB` 馆藏在满足 1.5 GiB 安全底线时自动生成 RS(4,2) 冷备）、故障域注册表（远端 HTTP/匿名对等节点与独立冷备目录）、反亲和分片分布规划（`plan_stripe_placement` / `distribute_erasure_object`）与跨节点拉片自愈。
+- **Ziokt Netnews 跨节点同步与本机订阅私有书目隔离（`reader_hub.py` + `app.py`）**：
+  - 复用 `ziokt.content_fabric` 原生签名事件流（`export` / `ingest` + 持久化增量游标 `cursors` + 钉扎节点公钥），实现多节点双向 Netnews 讨论同步（`/api/news/sync/export`、`cli.py news peers/peer-add/sync`）。
+  - 修复未鉴权 `/feeds/*` 私有书目可见性控制：未携带 `Authorization: Bearer <admin.key>` 时默认仅以 `@anonymous` 视图输出显式标记为 `public` 的馆藏与公共新闻组，私有馆藏绝不泄露；支持 CLI/Web 逐书切换 `private` / `public`。
+- **大规模馆藏性能与内存优化及压测（`benchmark_scale.py`）**：重构 `reader_hub.sync_books`（批量查库 + 内存缓存跳过重复磁盘嗅探）与 `list_groups`（单 SQL 统计未读），提供可复现压测工具验证千书、25,386 目录、百帖与多验证者区块导入的内存与延迟表现。
 
 ### 1.3.0 新增：Ziokt Library 多格式阅读器、Netnews 新闻组、RSS/Atom/OPML 与多语言国际化（i18n）
 

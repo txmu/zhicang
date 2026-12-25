@@ -543,31 +543,56 @@ def _open_comic_archive(raw: bytes):
 # ---- Book Synchronization & Unified Multi-Format Reader API ----
 
 def sync_books(lib):
-    """Ensure every book in registry.db has an up-to-date Ziokt Content Fabric book record."""
-    rows = lib.all('select * from books order by rowid desc')
+    """Ensure every book in registry.db has an up-to-date Ziokt Content Fabric book record (O(1) cached fast-path)."""
+    rows = lib.all('select id, title, license, source, oid from books order by rowid desc')
+    cache = getattr(lib, '_synced_book_formats', None)
+    if cache is None:
+        cache = {}
+        lib._synced_book_formats = cache
     formats = {}
+    need_db_check = [b for b in rows if (b['id'], b['oid']) not in cache]
+    if not need_db_check:
+        for b in rows:
+            formats[b['id']] = cache[(b['id'], b['oid'])]
+        return formats
+
     with lib.lock:
         f = lib.fabric
+        with f.lock:
+            existing = {
+                r['id']: (r['event'], json.loads(r['body']), r['visibility'])
+                for r in f.db.execute("SELECT id, event, body, visibility FROM records WHERE kind='book' AND deleted=0").fetchall()
+            }
         for b in rows:
             bid = b['id']
-            ufs_path = lib.dir / 'ufs' / bid
-            mime = library.detect_book_mime(ufs_path, b['title']) if ufs_path.is_file() else 'application/octet-stream'
-            formats[bid] = mime
-            with f.lock:
-                rec = f.db.execute("SELECT event, body, visibility FROM records WHERE id=? AND kind='book' AND deleted=0", (bid,)).fetchone()
+            key = (bid, b['oid'])
+            if key in cache:
+                formats[bid] = cache[key]
+                continue
+            rec = existing.get(bid)
             need_write = False
             expected = None
             vis = 'private'
-            if rec is None:
-                need_write = True
-            else:
-                body = json.loads(rec['body'])
-                vis = rec['visibility']
-                if body.get('format', '') in ('', 'application/octet-stream') and mime != 'application/octet-stream':
+            if rec is not None:
+                event_id, body, vis = rec
+                stored_fmt = body.get('format', '')
+                if stored_fmt and stored_fmt != 'application/octet-stream':
+                    formats[bid] = stored_fmt
+                    cache[key] = stored_fmt
+                    continue
+                ufs_path = lib.dir / 'ufs' / bid
+                mime = library.detect_book_mime(ufs_path, b['title']) if ufs_path.is_file() else 'application/octet-stream'
+                formats[bid] = mime
+                if mime != 'application/octet-stream':
                     need_write = True
-                    expected = rec['event']
-                elif body.get('format'):
-                    formats[bid] = body['format']
+                    expected = event_id
+                else:
+                    cache[key] = mime
+            else:
+                ufs_path = lib.dir / 'ufs' / bid
+                mime = library.detect_book_mime(ufs_path, b['title']) if ufs_path.is_file() else 'application/octet-stream'
+                formats[bid] = mime
+                need_write = True
             if need_write:
                 try:
                     with f.transaction():
@@ -591,6 +616,7 @@ def sync_books(lib):
                     if expected is not None:
                         payload['expected_event'] = expected
                     f.create_book(OWNER, payload)
+                    cache[key] = mime
                 except Exception:
                     pass
     return formats
@@ -618,6 +644,7 @@ def list_books(lib, query: str = '', locale: str = ''):
 
     counts = {}
     fabric_bodies = {}
+    fabric_vis = {}
     with lib.fabric.lock:
         for book_id, kind, cnt in lib.fabric.db.execute(
             "SELECT book, kind, count(*) FROM library_personal WHERE owner=? AND deleted=0 AND kind IN ('bookmark','note') GROUP BY book, kind",
@@ -631,18 +658,30 @@ def list_books(lib, query: str = '', locale: str = ''):
                 (OWNER,),
             ).fetchall()
         }
-        for rid, rbody in lib.fabric.db.execute(
-            "SELECT id, body FROM records WHERE owner=? AND kind='book' AND deleted=0",
+        for rid, rbody, rvis in lib.fabric.db.execute(
+            "SELECT id, body, visibility FROM records WHERE owner=? AND kind='book' AND deleted=0",
             (OWNER,),
         ).fetchall():
-            fabric_bodies[rid] = json.loads(rbody)
+            if rid.startswith('pub-'):
+                b_obj = json.loads(rbody)
+                orig_id = b_obj.get('work_id') or ''
+                if orig_id and rvis == 'public':
+                    fabric_vis[orig_id] = 'public'
+            else:
+                fabric_bodies[rid] = json.loads(rbody)
+                if rid not in fabric_vis:
+                    fabric_vis[rid] = rvis
 
+    eff_loc = loc or i18n.DEFAULT_LOCALE
+    fmt_label_cache = {}
     out = []
     for r in rows:
         bid = r['id']
         if matched_ids is not None and bid not in matched_ids:
             continue
         mime = formats.get(bid, 'application/octet-stream')
+        if mime not in fmt_label_cache:
+            fmt_label_cache[mime] = i18n.format_label(mime, eff_loc, data_dir=lib.root)
         fbody = fabric_bodies.get(bid, {})
         disp = localized_display(fbody, loc) if (loc and fbody) else fbody
         out.append({
@@ -651,16 +690,65 @@ def list_books(lib, query: str = '', locale: str = ''):
             'subtitle': disp.get('subtitle', ''),
             'authors': disp.get('authors', []),
             'language': fbody.get('language', ''),
+            'visibility': fabric_vis.get(bid, 'private'),
             'localized_metadata': fbody.get('localized_metadata', {}),
             'metadata_locale': disp.get('metadata_locale', 'default'),
             'format': mime,
-            'format_label': i18n.format_label(mime, loc or i18n.DEFAULT_LOCALE, data_dir=lib.root),
+            'format_label': fmt_label_cache[mime],
             'readable': mime in READABLE_FORMATS,
             'progress': prog_rows.get(bid, {}),
             'bookmark_count': counts.get(bid, {}).get('bookmark', 0),
             'note_count': counts.get(bid, {}).get('note', 0),
         })
     return {'books': out, 'count': len(out), 'locale': loc or i18n.DEFAULT_LOCALE, 'collections': list_collections(lib)['items']}
+
+
+def set_book_visibility(lib, book_id: str, visibility: str):
+    """Explicitly control whether a book appears in unauthenticated local feeds (`private` vs `public`).
+
+    Respects Ziokt ContentFabric's immutable-visibility invariant: private book records remain
+    strictly private, while publishing creates a clean separate public catalog record (`pub-...`)
+    and unpublishing withdraws it.
+    """
+    vis = str(visibility or '').strip().lower()
+    if vis not in ('private', 'public'):
+        raise ValueError('visibility must be private or public')
+    sync_books(lib)
+    prefix = f'pub-{book_id[:40]}-'
+    with lib.lock:
+        f = lib.fabric
+        with f.lock:
+            rec = f.db.execute("SELECT event, body, visibility FROM records WHERE id=? AND kind='book' AND deleted=0", (book_id,)).fetchone()
+            pub_rows = f.db.execute(
+                "SELECT id, deleted FROM records WHERE owner=? AND kind='book' AND id LIKE ? ORDER BY rowid ASC",
+                (OWNER, prefix + '%'),
+            ).fetchall()
+        if rec is None:
+            raise ValueError('book record not found')
+        active_pubs = [r['id'] for r in pub_rows if not r['deleted']]
+        if vis == 'private':
+            if not active_pubs:
+                return {'id': book_id, 'visibility': 'private', 'changed': False}
+            for pid in active_pubs:
+                f.withdraw(OWNER, pid)
+            return {'id': book_id, 'visibility': 'private', 'changed': True, 'withdrawn': active_pubs}
+        # vis == 'public'
+        if active_pubs:
+            return {'id': book_id, 'visibility': 'public', 'public_record_id': active_pubs[-1], 'changed': False}
+        body = json.loads(rec['body'])
+        allowed = {
+            'work_id', 'edition_id', 'file_id', 'title', 'subtitle', 'authors', 'translators',
+            'editors', 'publisher', 'year', 'language', 'isbn', 'doi', 'tags', 'description',
+            'cover', 'pages', 'format', 'license', 'provenance', 'relations', 'text', 'rights',
+            'bibliography_version', 'localized_metadata',
+        }
+        pub_id = f'{prefix}{len(pub_rows) + 1}'
+        payload = {k: v for k, v in body.items() if k in allowed}
+        payload['id'] = pub_id
+        payload['work_id'] = book_id
+        payload['visibility'] = 'public'
+        f.create_book(OWNER, payload)
+        return {'id': book_id, 'visibility': 'public', 'public_record_id': pub_id, 'changed': True}
 
 
 def set_book_localized_metadata(lib, book_id: str, localized: dict, primary_language: str = ''):
@@ -972,28 +1060,37 @@ def ensure_default_groups(lib):
 
 def list_groups(lib):
     ensure_default_groups(lib)
+    _load_news_peers(lib)
     f = lib.fabric
     groups = f.groups(OWNER)['items']
+    now_ts = int(time.time())
+    unread_by_group = {}
     with f.lock:
-        read_set = {
-            r[0]
-            for r in f.db.execute('SELECT article FROM news_readstate WHERE owner=? AND is_read=1', (OWNER,)).fetchall()
-        }
+        for gname, cnt in f.db.execute(
+            """SELECT a.name, count(*)
+               FROM group_articles a
+               JOIN records r ON r.id=a.message
+               LEFT JOIN news_readstate nr ON nr.owner=? AND nr.article=r.id
+               WHERE r.deleted=0 AND (r.expires=0 OR r.expires>?)
+                 AND (r.visibility='public' OR r.owner=?)
+                 AND coalesce(nr.is_read, 0)=0
+               GROUP BY a.name""",
+            (OWNER, now_ts, OWNER),
+        ).fetchall():
+            unread_by_group[gname] = int(cnt)
     out = []
     for g in groups:
         st = f.article_numbers(OWNER, g['name'])
-        arts = f.articles(OWNER, g['name'], low=1, limit=200)['items']
-        unread = sum(1 for a in arts if a['id'] not in read_set)
         out.append({
             **g,
             'count': st['count'],
             'low': st['low'],
             'high': st['high'],
-            'unread': unread,
+            'unread': unread_by_group.get(g['name'], 0),
             'feed_atom': f"/feeds/netnews.atom?group={g['name']}",
             'feed_rss': f"/feeds/netnews.rss?group={g['name']}",
         })
-    return {'groups': out, 'nntp': nntp_status()}
+    return {'groups': out, 'nntp': nntp_status(), 'node_public_key': f.public, 'federated_peers': len(f.peers)}
 
 
 def create_group(lib, name: str, description: str = '', posting: str = 'members'):
@@ -1142,15 +1239,180 @@ def nntp_status():
     }
 
 
+def _news_peers_path(data_dir) -> Path:
+    return Path(data_dir) / 'private' / 'netnews-peers.json'
+
+
+def _load_news_peers(lib):
+    """Load persistently pinned Netnews federation peers into lib.fabric.peers."""
+    p = _news_peers_path(lib.root)
+    peers = []
+    if p.is_file():
+        try:
+            raw = json.loads(p.read_text(encoding='utf-8'))
+            if isinstance(raw, list):
+                peers = raw
+        except (OSError, ValueError):
+            peers = []
+    for item in peers:
+        pk = str(item.get('public_key', '')).strip().lower()
+        grps = item.get('groups') or []
+        if re.fullmatch(r'[0-9a-f]{64}', pk) and isinstance(grps, list):
+            lib.fabric.peers[pk] = {'groups': list(grps)}
+    return peers
+
+
+def list_news_peers(lib, data_dir=None):
+    ensure_default_groups(lib)
+    base = lib.root if data_dir is None else Path(data_dir)
+    peers = _load_news_peers(lib)
+    cursors = {}
+    with lib.fabric.lock:
+        for pk, cur in lib.fabric.db.execute('SELECT peer, cursor FROM cursors').fetchall():
+            cursors[pk] = int(cur)
+    out = []
+    for item in peers:
+        pk = item['public_key']
+        out.append({**item, 'cursor': cursors.get(pk, 0)})
+    return {'node_public_key': lib.fabric.public, 'peers': out, 'count': len(out)}
+
+
+def register_news_peer(lib, data_dir, public_key: str, groups=None, url: str = '', label: str = ''):
+    """Pin an authorized Netnews federation peer (Ed25519 Fabric node key + permitted groups)."""
+    ensure_default_groups(lib)
+    pk = str(public_key or '').strip().lower()
+    if not re.fullmatch(r'[0-9a-f]{64}', pk):
+        raise ValueError('peer public_key must be 64-hex Ed25519 key')
+    if pk == lib.fabric.public:
+        raise ValueError('cannot register self as remote Netnews peer')
+    if groups is None or (isinstance(groups, list) and not groups):
+        grps = [g[0] for g in DEFAULT_GROUPS]
+    elif isinstance(groups, str):
+        grps = [g.strip().lower() for g in groups.split(',') if g.strip()]
+    else:
+        grps = [str(g).strip().lower() for g in groups if str(g).strip()]
+    if not grps or len(grps) > 32:
+        raise ValueError('1..32 permitted newsgroups required')
+    from ziokt.content_fabric import GROUP as _GROUP_RE
+    for g in grps:
+        if not _GROUP_RE.fullmatch(g):
+            raise ValueError(f'invalid newsgroup name: {g}')
+    ep = str(url or '').strip().rstrip('/')
+    if ep and not (ep.startswith('http://') or ep.startswith('https://')):
+        raise ValueError('peer url must be http:// or https://')
+    entry = {
+        'public_key': pk,
+        'groups': sorted(set(grps)),
+        'url': ep[:300],
+        'label': (str(label or '').strip() or f'peer-{pk[:8]}')[:80],
+        'updated_at': int(time.time()),
+    }
+    p = _news_peers_path(data_dir)
+    peers = [x for x in _load_news_peers(lib) if x.get('public_key') != pk]
+    peers.append(entry)
+    p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = p.with_suffix('.tmp')
+    tmp.write_text(json.dumps(peers, ensure_ascii=False, indent=2), encoding='utf-8')
+    tmp.replace(p)
+    lib.fabric.peers[pk] = {'groups': entry['groups']}
+    return entry
+
+
+def remove_news_peer(lib, data_dir, public_key: str):
+    pk = str(public_key or '').strip().lower()
+    peers = [x for x in _load_news_peers(lib) if x.get('public_key') != pk]
+    p = _news_peers_path(data_dir)
+    p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = p.with_suffix('.tmp')
+    tmp.write_text(json.dumps(peers, ensure_ascii=False, indent=2), encoding='utf-8')
+    tmp.replace(p)
+    lib.fabric.peers.pop(pk, None)
+    return {'deleted': pk, 'remaining': len(peers)}
+
+
+def export_news_events(lib, after: int = 0, limit: int = 64):
+    """Export signed public Netnews article events (`Ziokt/ContentFabric/event/v1`) for cross-node sync."""
+    ensure_default_groups(lib)
+    res = lib.fabric.export(after=max(0, int(after)), limit=max(1, min(int(limit), 64)))
+    public_articles = [
+        ev for ev in res['events']
+        if isinstance(ev, dict)
+        and isinstance(ev.get('payload'), dict)
+        and ev['payload'].get('kind') == 'article'
+        and ev['payload'].get('visibility') == 'public'
+    ]
+    return {
+        'node': res['node'],
+        'cursor': res['cursor'],
+        'events': public_articles,
+        'count': len(public_articles),
+    }
+
+
+def import_news_events(lib, data_dir, envelopes, peer_pubkey: str = '', new_cursor=None):
+    """Cryptographically verify and ingest signed Netnews article events from pinned peers."""
+    ensure_default_groups(lib)
+    _load_news_peers(lib)
+    res = lib.fabric.ingest(list(envelopes))
+    if peer_pubkey and new_cursor is not None and re.fullmatch(r'[0-9a-f]{64}', peer_pubkey.lower()):
+        with lib.fabric.transaction():
+            lib.fabric.db.execute(
+                'INSERT OR REPLACE INTO cursors(peer, cursor) VALUES (?, ?)',
+                (peer_pubkey.lower(), int(new_cursor)),
+            )
+    return {**res, 'cursor': new_cursor}
+
+
+def sync_news_from_peer(lib, data_dir, target: str, max_rounds: int = 10):
+    """Pull signed Netnews articles incrementally from a pinned peer strictly over privacy.fetch_url."""
+    ensure_default_groups(lib)
+    peers = _load_news_peers(lib)
+    t = str(target or '').strip()
+    peer = next((x for x in peers if x['public_key'] == t.lower() or x.get('url') == t.rstrip('/')), None)
+    if peer is None:
+        raise PermissionError('unknown Netnews peer; register and pin peer public key first')
+    url_base = peer.get('url', '').rstrip('/')
+    if not url_base:
+        raise ValueError('registered peer has no HTTP/Onion URL configured')
+    pk = peer['public_key']
+    with lib.fabric.lock:
+        row = lib.fabric.db.execute('SELECT cursor FROM cursors WHERE peer=?', (pk,)).fetchone()
+    cursor = int(row[0]) if row else 0
+    total_accepted = 0
+    rounds = 0
+    for _ in range(max(1, min(int(max_rounds), 50))):
+        rounds += 1
+        req_url = f'{url_base}/api/news/sync/export?after={cursor}&limit=64'
+        raw = privacy.fetch_url(req_url, data_dir=data_dir, timeout=25)
+        bundle = json.loads(raw.decode('utf-8'))
+        if str(bundle.get('node', '')).lower() != pk:
+            raise PermissionError('remote Netnews node public key does not match pinned peer')
+        events = bundle.get('events') or []
+        next_cur = int(bundle.get('cursor', cursor))
+        if events:
+            ing = import_news_events(lib, data_dir, events, peer_pubkey=pk, new_cursor=next_cur)
+            total_accepted += int(ing.get('accepted', 0))
+        elif next_cur > cursor:
+            with lib.fabric.transaction():
+                lib.fabric.db.execute('INSERT OR REPLACE INTO cursors(peer, cursor) VALUES (?, ?)', (pk, next_cur))
+        if next_cur <= cursor or len(events) < 64:
+            cursor = max(cursor, next_cur)
+            break
+        cursor = next_cur
+    return {'peer': pk, 'url': url_base, 'rounds': rounds, 'accepted': total_accepted, 'cursor': cursor}
+
+
 # ---- RSS 2.0 / Atom 1.0 / JSON Feed 1.1 / OPML 2.0 & Anonymous External Reader ----
 
-def render_feed(lib, base_url: str, source: str = 'all', fmt: str = 'atom', group: str = '', limit: int = 30, offset: int = 0):
+def render_feed(lib, base_url: str, source: str = 'all', fmt: str = 'atom', group: str = '', limit: int = 30, offset: int = 0, include_private: bool = False):
+    """Render Atom/RSS/JSON feed. Defaults to public-only (`@anonymous`) so private books never leak."""
     sync_books(lib)
     ensure_default_groups(lib)
     clean_base = base_url.rstrip('/')
+    effective_owner = OWNER if include_private else '@anonymous'
     return content_feeds.render(
         lib.fabric,
-        OWNER,
+        effective_owner,
         clean_base,
         source=source,
         fmt=fmt,
@@ -1161,10 +1423,11 @@ def render_feed(lib, base_url: str, source: str = 'all', fmt: str = 'atom', grou
     )
 
 
-def render_opml(lib, base_url: str) -> bytes:
+def render_opml(lib, base_url: str, include_private: bool = False) -> bytes:
     sync_books(lib)
     ensure_default_groups(lib)
-    return content_feeds.opml(lib.fabric, OWNER, base_url.rstrip('/'))
+    effective_owner = OWNER if include_private else '@anonymous'
+    return content_feeds.opml(lib.fabric, effective_owner, base_url.rstrip('/'))
 
 
 def _subs_path(data_dir) -> Path:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end headless/native GUI verification harness for GitHub Actions CI (Linux/Windows/macOS/FreeBSD, v1.3.0)."""
+"""End-to-end headless/native GUI verification harness for GitHub Actions CI (Linux/Windows/macOS/FreeBSD, v1.4.0)."""
 import argparse
 import io
 import json
@@ -365,6 +365,53 @@ def verify_qt(client: gui_core.ZhicangClient, out_dir: Path, tag: str, tmp_dir: 
     }
 
 
+def _xwd_to_png(xwd_bytes: bytes):
+    """Pure-Python stdlib XWD v7 (24/32-bit TrueColor ZPixmap) -> PNG converter for BSD/X11."""
+    if len(xwd_bytes) < 100:
+        raise ValueError('XWD too small')
+    fields = struct.unpack('>25I', xwd_bytes[:100])
+    hdr_size, version, pix_fmt, _depth, w, h = fields[0], fields[1], fields[2], fields[3], fields[4], fields[5]
+    byte_order = fields[7]  # 0=LSBFirst, 1=MSBFirst
+    bpp, bpl = fields[11], fields[12]
+    r_mask, g_mask, b_mask = fields[14], fields[15], fields[16]
+    ncolors = fields[19]
+    if version != 7 or pix_fmt != 2 or bpp not in (24, 32) or w <= 0 or h <= 0:
+        raise ValueError(f'unsupported XWD format v={version} fmt={pix_fmt} bpp={bpp}')
+    pixel_off = hdr_size + ncolors * 12
+    step = bpp // 8
+
+    def _shift(mask):
+        s = 0
+        while mask and not (mask & 1):
+            mask >>= 1
+            s += 1
+        return s
+
+    rs, gs, bs = _shift(r_mask), _shift(g_mask), _shift(b_mask)
+    rows = []
+    for y in range(h):
+        row = bytearray([0])
+        base = pixel_off + y * bpl
+        for x in range(w):
+            off = base + x * step
+            chunk = xwd_bytes[off:off + step]
+            val = int.from_bytes(chunk, 'little' if byte_order == 0 else 'big')
+            r = (val & r_mask) >> rs if r_mask else 0
+            g = (val & g_mask) >> gs if g_mask else 0
+            b = (val & b_mask) >> bs if b_mask else 0
+            row.extend((r & 255, g & 255, b & 255))
+        rows.append(bytes(row))
+    raw = b''.join(rows)
+
+    def _chunk(tag: bytes, payload: bytes) -> bytes:
+        crc = zlib.crc32(tag + payload) & 0xFFFFFFFF
+        return struct.pack('>I', len(payload)) + tag + payload + struct.pack('>I', crc)
+
+    ihdr = struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)
+    png = b'\x89PNG\r\n\x1a\n' + _chunk(b'IHDR', ihdr) + _chunk(b'IDAT', zlib.compress(raw, 6)) + _chunk(b'IEND', b'')
+    return png, w, h
+
+
 def _capture_tk_screenshot(app, dest: Path):
     if shutil.which('import'):
         try:
@@ -374,17 +421,38 @@ def _capture_tk_screenshot(app, dest: Path):
                 return {'file': dest.name, 'bytes': dest.stat().st_size, 'method': 'imagemagick-import'}
         except Exception:
             pass
-    conv = shutil.which('magick') or shutil.which('convert')
-    if shutil.which('xwd') and conv:
-        try:
-            wid = hex(app.winfo_id())
-            xwd = dest.with_suffix('.xwd')
-            r1 = subprocess.run(['xwd', '-id', wid, '-out', str(xwd)], capture_output=True, timeout=10)
-            if r1.returncode == 0:
-                r2 = subprocess.run([conv, str(xwd), str(dest)], capture_output=True, timeout=10)
+    if shutil.which('xwd'):
+        wid = hex(app.winfo_id())
+        xwd = dest.with_suffix('.xwd')
+        app.lift()
+        app.update_idletasks()
+        app.update()
+        time.sleep(0.2)
+        for xwd_args in (['xwd', '-id', wid, '-out', str(xwd)], ['xwd', '-root', '-out', str(xwd)]):
+            try:
                 xwd.unlink(missing_ok=True)
-                if r2.returncode == 0 and dest.is_file() and dest.stat().st_size > 2000:
-                    return {'file': dest.name, 'bytes': dest.stat().st_size, 'method': f'xwd+{Path(conv).name}'}
+                r1 = subprocess.run(xwd_args, capture_output=True, timeout=10)
+                if r1.returncode == 0 and xwd.is_file() and xwd.stat().st_size > 100:
+                    conv = shutil.which('magick') or shutil.which('convert')
+                    if conv:
+                        r2 = subprocess.run([conv, str(xwd), str(dest)], capture_output=True, timeout=10)
+                        if r2.returncode == 0 and dest.is_file() and dest.stat().st_size > 2000:
+                            return {'file': dest.name, 'bytes': dest.stat().st_size, 'method': f'xwd+{Path(conv).name}'}
+                    # Zero-dependency pure-Python XWD -> PNG fallback (ideal for FreeBSD/OpenBSD!)
+                    png_bytes, w, h = _xwd_to_png(xwd.read_bytes())
+                    dest.write_bytes(png_bytes)
+                    if dest.stat().st_size > 2000:
+                        tag_mode = 'window' if '-id' in xwd_args else 'root'
+                        return {'file': dest.name, 'bytes': dest.stat().st_size, 'width': w, 'height': h, 'method': f'xwd-{tag_mode}+stdlib-png'}
+            except Exception:
+                continue
+            finally:
+                xwd.unlink(missing_ok=True)
+    if shutil.which('scrot'):
+        try:
+            r = subprocess.run(['scrot', '-z', str(dest)], capture_output=True, timeout=10)
+            if r.returncode == 0 and dest.is_file() and dest.stat().st_size > 2000:
+                return {'file': dest.name, 'bytes': dest.stat().st_size, 'method': 'scrot'}
         except Exception:
             pass
     try:

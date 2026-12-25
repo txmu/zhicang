@@ -117,7 +117,7 @@ class Library:
         self.root = root
         self.lock = threading.RLock()
         self.dir = root / "private"
-        self.dir.mkdir(mode=0o700, exist_ok=True)
+        self.dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         key = self.dir / "admin.key"
         if not key.exists():
             key.write_text(secrets.token_hex(32), encoding="utf-8")
@@ -250,7 +250,24 @@ class Library:
                 "insert into books values(?,?,?,?,?,?,?,?)",
                 (h, title, lic, src, size, oid, now(), "ok"),
             )
-        return dict(id=h, oid=oid, format=mime)
+        erasure_encoded = False
+        erasure_reason = "skipped"
+        try:
+            import elephant
+            ecfg = elephant.load_config(self.root)
+            if ecfg.get("enabled") and ecfg.get("auto_erasure_on_ingest", True) and size <= int(ecfg.get("auto_erasure_max_bytes", 32 * 1024 * 1024)):
+                est_bytes = int(size * ((ecfg["rs_data_shards"] + ecfg["rs_parity_shards"]) / ecfg["rs_data_shards"])) + 65536
+                allowed, reason, _ = elephant.check_allocation(self.root, est_bytes)
+                if allowed:
+                    raw_obj = (self.dir / "ufs" / h).read_bytes()
+                    elephant.store_erasure_object(self.root, raw_obj, label=title, distribute=bool(elephant.list_fault_domains(self.root)))
+                    erasure_encoded = True
+                    erasure_reason = "ok"
+                else:
+                    erasure_reason = reason
+        except Exception as exc:
+            erasure_reason = str(exc)[:80]
+        return dict(id=h, oid=oid, format=mime, erasure_encoded=erasure_encoded, erasure_status=erasure_reason)
 
     def close(self):
         with contextlib.suppress(Exception):
