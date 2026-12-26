@@ -237,10 +237,135 @@ class ZioktCommunityMultiHopDefaultTests(unittest.TestCase):
                     self.assertIn(b'ziokt-2hop-tls13', data)
                 finally:
                     privacy.stop_multihop_bridge()
+                    privacy.stop_multihop_relay(node_dir)
             finally:
                 hop1_srv.shutdown(); hop1_srv.server_close()
                 hop2_srv.shutdown(); hop2_srv.server_close()
                 target_srv.shutdown(); target_srv.server_close()
+
+    def test_01b_reciprocal_community_multihop_relay_and_3node_mesh(self):
+        """Every Zhicang user using ziokt_multihop automatically becomes a relay hop in the mesh."""
+        try:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+                base = Path(td).resolve()
+
+                # 1. Reciprocity enforcement: disabling relay blocks ziokt_multihop!
+                rec_dir = base / 'non_reciprocal'
+                privacy.save({'mode': 'ziokt_multihop', 'multihop_participate_as_relay': False, 'multihop_fallback_to_onion': False}, data_dir=rec_dir)
+                rt_nr = privacy.effective_route(data_dir=rec_dir, probed={
+                    'ziokt_multihop_ready': True, 'ziokt_multihop': {'ready': True, 'hop_count': 2},
+                    'tor_socks_ready': False, 'tor_socks_port_detected': 0,
+                    'i2p_sam_ready': False, 'i2p_http_ready': False, 'custom_socks5_ready': False,
+                })
+                self.assertTrue(rt_nr['blocked'])
+                self.assertEqual(rt_nr['reason'], 'multihop_requires_reciprocal_relay')
+                with self.assertRaises(privacy.PrivacyBlockedError):
+                    privacy.connect_multihop('127.0.0.1', 80, data_dir=rec_dir)
+
+                # Start a real target HTTP server for 3-node reciprocal mesh verification
+                class _RecipTarget(http.server.BaseHTTPRequestHandler):
+                    def do_GET(self):
+                        body = json.dumps({'ok': True, 'path': self.path}).encode('utf-8')
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/json')
+                        self.send_header('Content-Length', str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                    def log_message(self, *_):
+                        pass
+
+                tgt = socketserver.TCPServer(('127.0.0.1', 0), _RecipTarget)
+                tgt_port = tgt.server_address[1]
+                threading.Thread(target=tgt.serve_forever, daemon=True).start()
+
+                # 2. 3-Node Shared-Policy Ziokt PeerDirectory Gossip Mesh (A, B, C)
+                node_a, node_b, node_c = base / 'mesh_a', base / 'mesh_b', base / 'mesh_c'
+                try:
+                    st_a = privacy.start_multihop_relay(node_a)
+                    st_b = privacy.start_multihop_relay(node_b)
+                    st_c = privacy.start_multihop_relay(node_c)
+                    for st_x in (st_a, st_b, st_c):
+                        self.assertTrue(st_x['running'])
+                        self.assertGreater(st_x['port'], 0)
+
+                    owner_key = os.urandom(32)
+                    pol_env, owner_pub = privacy.create_community_mesh_policy(
+                        owner_key, [st_a['public_key'], st_b['public_key'], st_c['public_key']]
+                    )
+                    all_cas = [
+                        (d / 'private' / 'multihop' / 'ca-self.pem').read_text(encoding='ascii')
+                        for d in (node_a, node_b, node_c)
+                    ]
+                    bp_a = {'public_key': st_a['public_key'], 'host': '127.0.0.1', 'port': st_a['port'], 'server_fingerprint': st_a['cert_fingerprint']}
+                    bp_b = {'public_key': st_b['public_key'], 'host': '127.0.0.1', 'port': st_b['port'], 'server_fingerprint': st_b['cert_fingerprint']}
+                    bp_c = {'public_key': st_c['public_key'], 'host': '127.0.0.1', 'port': st_c['port'], 'server_fingerprint': st_c['cert_fingerprint']}
+                    exit_t = [{'host': '127.0.0.1', 'port': tgt_port}]
+
+                    # Enroll all 3 nodes into the same Ziokt Community Multi-Hop PeerDirectory mesh
+                    privacy.join_community_mesh(node_a, pol_env, owner_pub, ca_pems=all_cas, bootstrap_peers=[bp_b, bp_c], extra_targets=exit_t)
+                    privacy.join_community_mesh(node_b, pol_env, owner_pub, ca_pems=all_cas, bootstrap_peers=[bp_a, bp_c], extra_targets=exit_t)
+                    privacy.join_community_mesh(node_c, pol_env, owner_pub, ca_pems=all_cas, bootstrap_peers=[bp_a, bp_b], extra_targets=exit_t)
+
+                    # Trigger live mTLS 1.3 ziokt.proxy-discover.v1 gossip across all 3 nodes!
+                    for _ in range(2):
+                        privacy.sync_multihop_directory(node_a)
+                        privacy.sync_multihop_directory(node_b)
+                        privacy.sync_multihop_directory(node_c)
+
+                    for nd, tag in ((node_a, 'from-A'), (node_b, 'from-B'), (node_c, 'from-C')):
+                        st_n = privacy.status(nd)
+                        self.assertEqual(st_n['multihop_relay']['discovered_relays'], 2)
+                        self.assertEqual(st_n['route']['transport'], 'ziokt_multihop')
+                        self.assertEqual(st_n['route']['multihop_source'], 'ziokt_reciprocal_mesh')
+                        # Real 2-hop nested TLS 1.3 HTTP fetch from EVERY node (excluding self!) -> other 2 nodes relay!
+                        resp = privacy.fetch_url(f'http://127.0.0.1:{tgt_port}/{tag}', data_dir=nd, bypass_loopback=False)
+                        self.assertEqual(json.loads(resp.decode('utf-8'))['path'], f'/{tag}')
+                finally:
+                    privacy.stop_multihop_relay(node_a)
+                    privacy.stop_multihop_relay(node_b)
+                    privacy.stop_multihop_relay(node_c)
+
+                # 3. Decentralized Bilateral Peer Card Peering (no central policy owner: D, E, F)
+                nd_d, nd_e, nd_f = base / 'card_d', base / 'card_e', base / 'card_f'
+                try:
+                    for nd in (nd_d, nd_e, nd_f):
+                        privacy.save({'mode': 'ziokt_multihop', 'multihop_relay_targets': [{'host': '127.0.0.1', 'port': tgt_port}]}, data_dir=nd)
+                        privacy.start_multihop_relay(nd)
+
+                    card_d = privacy.export_multihop_peer_card(nd_d, label='node-D')
+                    card_e = privacy.export_multihop_peer_card(nd_e, label='node-E')
+                    card_f = privacy.export_multihop_peer_card(nd_f, label='node-F')
+
+                    # Tampered Peer Card MUST be rejected!
+                    bad_card = json.loads(json.dumps(card_e))
+                    bad_card['payload']['port'] = 1
+                    with self.assertRaises(Exception):
+                        privacy.join_multihop_peer(nd_d, bad_card)
+
+                    # Self-join MUST be rejected!
+                    with self.assertRaises(ValueError):
+                        privacy.join_multihop_peer(nd_d, card_d)
+
+                    # Mutually exchange Peer Cards across D, E, F
+                    privacy.join_multihop_peer(nd_d, card_e)
+                    privacy.join_multihop_peer(nd_d, card_f)
+                    privacy.join_multihop_peer(nd_e, card_d)
+                    privacy.join_multihop_peer(nd_e, card_f)
+                    privacy.join_multihop_peer(nd_f, card_d)
+                    privacy.join_multihop_peer(nd_f, card_e)
+
+                    # Verify D routes through E <-> F, AND E routes through D <-> F!
+                    r_d = privacy.fetch_url(f'http://127.0.0.1:{tgt_port}/card-D', data_dir=nd_d, bypass_loopback=False)
+                    r_e = privacy.fetch_url(f'http://127.0.0.1:{tgt_port}/card-E', data_dir=nd_e, bypass_loopback=False)
+                    self.assertEqual(json.loads(r_d.decode('utf-8'))['path'], '/card-D')
+                    self.assertEqual(json.loads(r_e.decode('utf-8'))['path'], '/card-E')
+                finally:
+                    privacy.stop_multihop_relay(nd_d)
+                    privacy.stop_multihop_relay(nd_e)
+                    privacy.stop_multihop_relay(nd_f)
+                    tgt.shutdown(); tgt.server_close()
+        finally:
+            privacy.stop_all_multihop_relays()
 
 
 class ProductionConsensusAndForkTests(unittest.TestCase):
@@ -424,6 +549,7 @@ class ElephantCrossDomainAndAutoIngestTests(unittest.TestCase):
                     with contextlib.suppress(Exception):
                         lib_a.files.close()
         finally:
+            privacy.stop_all_multihop_relays()
             app.root, app.db, app.PORT = old_root, old_db, old_port
 
 
@@ -434,9 +560,17 @@ class NetnewsFederationAndFeedVisibilityTests(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
                 base = Path(td).resolve()
-                # Node A running live HTTP daemon
+                # Node A running live HTTP daemon (also verify auto-started reciprocal multi-hop relay!)
                 port_a = ci_verify_gui._free_port()
                 client_a, _ = ci_verify_gui._start_embedded_server(base / 'node_a', port_a)
+                priv_a = client_a._get('/api/privacy')
+                self.assertEqual(priv_a['config']['mode'], 'ziokt_multihop')
+                self.assertTrue(priv_a['multihop_relay']['participating'])
+                self.assertTrue(priv_a['multihop_relay']['running'])
+                self.assertGreater(priv_a['multihop_relay']['port'], 0)
+                card_a = client_a._post('/api/privacy', {'op': 'peer_card', 'label': 'node-a-http'}, auth=True)
+                self.assertEqual(card_a['payload']['schema'], 'zhicang.multihop-peer-card.v1')
+                self.assertEqual(card_a['payload']['port'], priv_a['multihop_relay']['port'])
 
                 # 1. Verify Private Book Visibility Isolation on /feeds/*
                 priv_book = base / 'secret_notes.md'
@@ -508,6 +642,7 @@ class NetnewsFederationAndFeedVisibilityTests(unittest.TestCase):
                     with contextlib.suppress(Exception):
                         lib_b.files.close(); lib_c.files.close()
         finally:
+            privacy.stop_all_multihop_relays()
             app.root, app.db, app.PORT = old_root, old_db, old_port
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zhicang v1.4.0 full-featured command-line client (Library, Reader, Netnews, Feeds, Privacy Multi-Hop, i18n)."""
+"""Zhicang v1.4.1 full-featured command-line client (Library, Reader, Netnews, Feeds, Reciprocal Multi-Hop, i18n)."""
 import argparse
 import json
 import os
@@ -30,7 +30,7 @@ def _out(obj, as_json: bool, formatter=None):
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog='zhicang-cli', description='Zhicang / Ziokt Library & Netnews CLI (v1.4.0)')
+    ap = argparse.ArgumentParser(prog='zhicang-cli', description='Zhicang / Ziokt Library & Netnews CLI (v1.4.1)')
     ap.add_argument('--url', default='', help='Zhicang daemon URL (default http://127.0.0.1:8791)')
     ap.add_argument('--key', default='', help='Admin key (auto-detected from local data_dir if omitted)')
     ap.add_argument('--data-dir', default=os.getenv('ZC_DATA', ''), help='Local Zhicang data directory')
@@ -155,15 +155,21 @@ def main(argv=None) -> int:
     pn_sync = nsub.add_parser('sync', help='Incrementally sync signed Netnews articles from a pinned peer')
     pn_sync.add_argument('target', help='Pinned peer public key or URL')
 
-    # Privacy & Ziokt Community Multi-Hop Proxy
-    p_priv = sub.add_parser('privacy', help='Inspect or configure default Ziokt Community Multi-Hop / Tor / I2P privacy routing')
+    # Privacy & Ziokt Reciprocal Community Multi-Hop Proxy
+    p_priv = sub.add_parser('privacy', help='Inspect/configure reciprocal Ziokt Community Multi-Hop relay & Tor/I2P privacy routing')
     psub = p_priv.add_subparsers(dest='priv_cmd', required=False)
-    psub.add_parser('status', help='Show active privacy route and Ziokt Multi-Hop probe status')
+    psub.add_parser('status', help='Show active privacy route, reciprocal community relay, and Multi-Hop status')
     pp_mode = psub.add_parser('mode', help='Switch privacy routing mode')
     pp_mode.add_argument('mode', choices=['ziokt_multihop', 'auto_onion', 'tor_strict', 'i2p_strict', 'socks5', 'clearnet_opt_in'])
     pp_br = psub.add_parser('bridge', help='Start or stop loopback SOCKS5 bridge to Ziokt Community Multi-Hop')
     pp_br.add_argument('action', choices=['start', 'stop'])
     pp_br.add_argument('--port', type=int, default=0)
+    pp_rl = psub.add_parser('relay', help='Start, stop, sync, or inspect this node\'s reciprocal Community Multi-Hop relay')
+    pp_rl.add_argument('action', choices=['status', 'start', 'stop', 'sync'])
+    pp_pc = psub.add_parser('peer-card', help='Export this node\'s signed Community Multi-Hop Peer Card JSON')
+    pp_pc.add_argument('--label', default='')
+    pp_jp = psub.add_parser('join-peer', help='Verify and reciprocally join a peer\'s signed Multi-Hop Peer Card JSON file')
+    pp_jp.add_argument('card_file', type=Path)
 
     # RSS / Atom / JSON Feed / OPML
     p_feeds = sub.add_parser('feeds', help='Native Atom/RSS/JSON/OPML feeds & anonymous external RSS/Atom reader')
@@ -341,6 +347,16 @@ def main(argv=None) -> int:
         elif pc == 'bridge':
             op = 'bridge_start' if args.action == 'start' else 'bridge_stop'
             _out(client._post('/api/privacy', {'op': op, 'port': args.port}, auth=True), args.json)
+        elif pc == 'relay':
+            if args.action == 'status':
+                _out(client._get('/api/privacy').get('multihop_relay', {}), args.json)
+            else:
+                _out(client._post('/api/privacy', {'op': f'relay_{args.action}'}, auth=True), args.json)
+        elif pc == 'peer-card':
+            _out(client._post('/api/privacy', {'op': 'peer_card', 'label': args.label}, auth=True), True)
+        elif pc == 'join-peer':
+            card = json.loads(args.card_file.read_text(encoding='utf-8'))
+            _out(client._post('/api/privacy', {'op': 'join_peer', 'peer_card': card}, auth=True), args.json)
         return 0
 
     if args.cmd == 'feeds':

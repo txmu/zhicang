@@ -1,4 +1,4 @@
-"""Zero-dependency native tkinter/ttk desktop client (Win/macOS/BSD/Linux, v1.4.0)."""
+"""Zero-dependency native tkinter/ttk desktop client (Win/macOS/BSD/Linux, v1.4.1)."""
 import json
 import queue
 import threading
@@ -133,13 +133,17 @@ class ZhicangTkApp(tk.Tk):
 
         prf = ttk.Frame(nb, padding=8)
         self.priv_lbl = ttk.Label(prf, text='...')
-        self.priv_lbl.grid(row=0, column=0, columnspan=4, sticky='w', pady=3)
+        self.priv_lbl.grid(row=0, column=0, columnspan=4, sticky='w', pady=2)
+        self.relay_lbl = ttk.Label(prf, text='Community Relay: ...')
+        self.relay_lbl.grid(row=1, column=0, columnspan=4, sticky='w', pady=2)
         self.priv_mode = tk.StringVar(value='ziokt_multihop')
         self.priv_clear_fb = tk.BooleanVar(value=False)
-        ttk.Label(prf, text='Mode').grid(row=1, column=0, sticky='w', padx=4)
-        ttk.Combobox(prf, textvariable=self.priv_mode, values=['ziokt_multihop', 'auto_onion', 'tor_strict', 'i2p_strict', 'socks5', 'clearnet_opt_in'], width=18, state='readonly').grid(row=1, column=1, sticky='w', padx=4)
-        ttk.Checkbutton(prf, text='Allow clearnet fallback', variable=self.priv_clear_fb).grid(row=1, column=2, sticky='w', padx=4)
-        ttk.Button(prf, text='Save Privacy', command=self.action_save_privacy).grid(row=1, column=3, padx=6)
+        self.priv_relay = tk.BooleanVar(value=True)
+        ttk.Label(prf, text='Mode').grid(row=2, column=0, sticky='w', padx=4)
+        ttk.Combobox(prf, textvariable=self.priv_mode, values=['ziokt_multihop', 'auto_onion', 'tor_strict', 'i2p_strict', 'socks5', 'clearnet_opt_in'], width=18, state='readonly').grid(row=2, column=1, sticky='w', padx=4)
+        ttk.Checkbutton(prf, text='Participate as Multi-Hop Relay', variable=self.priv_relay).grid(row=2, column=2, sticky='w', padx=4)
+        ttk.Checkbutton(prf, text='Allow clearnet fallback', variable=self.priv_clear_fb).grid(row=3, column=0, columnspan=2, sticky='w', padx=4)
+        ttk.Button(prf, text='Save Privacy', command=self.action_save_privacy).grid(row=3, column=2, padx=6)
         self.tab_idx_privacy = self._add_tab(prf, 'tab.privacy')
 
         pf = ttk.Frame(nb, padding=8)
@@ -364,11 +368,14 @@ class ZhicangTkApp(tk.Tk):
         if priv:
             rt = priv.get('route') or {}
             pr = priv.get('probe') or {}
+            rl = priv.get('multihop_relay') or {}
             self.priv_lbl.config(text=f"{rt.get('transport')} ({rt.get('reason')}) · Tor:{pr.get('tor_socks_ready')} · I2P:{pr.get('i2p_sam_ready') or pr.get('i2p_http_ready')} · Blocked:{rt.get('blocked')}")
+            self.relay_lbl.config(text=f"Community Relay: {'ONLINE' if rl.get('running') else 'OFFLINE'} :{rl.get('port', 0)} · Peers {rl.get('discovered_relays', 0)}/{rl.get('joined_peer_cards', 0)} · {(rl.get('public_key') or '')[:16]}…")
             if not getattr(self, '_priv_loaded', False) and priv.get('config'):
                 self._priv_loaded = True
                 self.priv_mode.set(priv['config'].get('mode', 'ziokt_multihop'))
                 self.priv_clear_fb.set(bool(priv['config'].get('allow_clearnet_fallback')))
+                self.priv_relay.set(bool(priv['config'].get('multihop_participate_as_relay', True)))
 
         pol = snap.get('bt_policy') or {}
         if pol and not self._pol_loaded:
@@ -583,7 +590,7 @@ class ZhicangTkApp(tk.Tk):
     def action_save_privacy(self):
         if not self._ensure_key(): return
         try:
-            self.client.save_privacy({'mode': self.priv_mode.get(), 'allow_clearnet_fallback': self.priv_clear_fb.get()})
+            self.client.save_privacy({'mode': self.priv_mode.get(), 'allow_clearnet_fallback': self.priv_clear_fb.get(), 'multihop_participate_as_relay': self.priv_relay.get()})
             messagebox.showinfo('OK', 'Privacy policy updated')
             self.refresh_all()
         except Exception as e:

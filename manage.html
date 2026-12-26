@@ -1,11 +1,23 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>知藏 · 馆藏管理</title>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>知藏 · 馆藏管理</title>
 <style>
-body{font:15px/1.7 system-ui;color:#183a34;background:#f6f5ef;margin:30px auto;width:min(1080px,94%)}main,section{background:white;border:1px solid #dfe6dd;padding:22px;border-radius:16px;margin:16px 0}h1,h2,p{margin:0 0 10px}a,small{color:#397567}button,input,select{box-sizing:border-box;font:inherit;border:1px solid #cad8d3;border-radius:7px;background:white;color:inherit;padding:7px 12px;margin:4px 4px 4px 0;max-width:100%}button{cursor:pointer}button:first-of-type{background:#195a4e;color:white}article{padding:14px 0;border-top:1px solid #e3ece6;overflow-wrap:anywhere}#msg{position:sticky;top:0;padding:10px;color:#943814;background:#f6f5ef;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}#cap{width:115px}
+*{box-sizing:border-box}html,body{max-width:100%;overflow-x:clip}body{font:15px/1.65 system-ui,-apple-system,sans-serif;color:#183a34;background:#f6f5ef;margin:18px auto calc(28px + env(safe-area-inset-bottom));width:min(1080px,94%)}nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}nav a{background:#fff;border:1px solid #dfe6dd;border-radius:999px;padding:6px 12px;text-decoration:none;font-size:13.5px;color:#146851;white-space:nowrap}main,section{background:white;border:1px solid #dfe6dd;padding:20px;border-radius:14px;margin:14px 0}h1,h2,p{margin:0 0 10px}h1{font-size:24px}h2{font-size:18px}a,small{color:#397567}button,input,select,textarea{box-sizing:border-box;font:inherit;border:1px solid #cad8d3;border-radius:8px;background:white;color:inherit;padding:8px 12px;margin:4px 4px 4px 0;max-width:100%;min-height:40px}button{cursor:pointer}button:first-of-type{background:#195a4e;color:white;border-color:#195a4e}article{padding:14px 0;border-top:1px solid #e3ece6;overflow-wrap:anywhere}#msg{position:sticky;top:0;z-index:10;padding:10px;color:#943814;background:#f6f5ef;overflow-wrap:anywhere;border-radius:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8f5;border:1px solid #e3ece6;border-radius:8px;padding:10px;font-size:13px}label{display:flex;align-items:center;gap:6px;margin:6px 0}#cap{width:115px}
+@media(max-width:680px){
+  body{width:calc(100% - 20px);margin:10px auto}
+  nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  nav::-webkit-scrollbar{display:none}
+  main,section{padding:14px;border-radius:12px}
+  button,input,select,textarea{min-height:44px;font-size:16px}
+  input:not([type=checkbox]),select,textarea{width:100%;margin:4px 0}
+  #cap{width:100%}
+}
 </style>
-<a href="/">← 知藏观察站</a>　<a href="/desktop">桌面工作台 (qB 风格)</a>　<a href="/explorer">SaveAnna 区块浏览器 ↗</a>　<a href="/opds">OPDS 1.2</a>　<a href="/metrics">Metrics</a><h1>私有馆藏与志愿节点</h1>
+<nav><a href="/">← 知藏观察站</a><a href="/library">图书馆 & 新闻组</a><a href="/desktop">桌面工作台</a><a href="/explorer">区块浏览器 ↗</a><a href="/opds">OPDS 1.2</a><a href="/metrics">Metrics</a></nav><h1>私有馆藏与志愿节点</h1>
 <main><input type="password" id="key" placeholder="本机管理员密钥" autocomplete="off"><button id="login">进入管理台</button><button onclick="location.reload()">退出</button><br><small>在服务器终端执行 sudo cat /var/lib/zhicang/private/admin.key 获取密钥。仅在本页内存中使用。</small></main>
 <div id="msg" role="status"></div>
 <div id="work" hidden><p id="disk"></p>
+<section><h2>Ziokt 社区多跳互惠中继 (Reciprocal Multi-Hop)</h2><small>只要使用社区多跳，本机即自动作为 mTLS 1.3 社区中继节点参与网络（零内容密钥、限流保护）。交换 Peer Card 即可互惠组网。</small><br>
+<button id="mhStatus">刷新中继状态</button><button id="mhCard">导出本机 Peer Card</button><button id="mhSync">立即同步 PeerDirectory</button><br>
+<textarea id="mhPeerInput" rows="3" placeholder="粘贴对端签名的 Peer Card JSON" style="width:min(620px,100%)"></textarea><button id="mhJoin">验签并互惠接入对端</button><pre id="mhMsg"></pre></section>
 <section><h2>社区节点 · 签名公告</h2><small>公告由 CBB 转发并按期过期，内容公开，勿填写隐私信息。发送需要启用本地节点。</small><br>
 <input id="notice" placeholder="公共目录协作信息"><button id="sendNotice">签名并公开广播</button><button id="readNotice">读取社区公告</button><div id="notices"></div></section>
 <section><h2>BT 带宽、队列与 NAT 策略</h2><small>修改后由运行中的做种进程自动热加载（约 5 秒生效）。UPnP / NAT-PMP / LSD 默认关闭，仅在需要穿透时显式开启。</small><br>
@@ -24,8 +36,8 @@ body{font:15px/1.7 system-ui;color:#183a34;background:#f6f5ef;margin:30px auto;w
 <input id="attestInput" placeholder="粘贴对端签名的 attestation JSON" style="width:min(560px,100%)"><button id="importAttest">验签并导入</button><pre id="attestMsg"></pre></section>
 <section><h2>Swarmholler · 本地 FTS5 搜索引擎</h2><small>基于已校验目录建立的本机 SQLite FTS5 索引，完全离线可用。</small><br>
 <input id="shQuery" placeholder="输入关键词搜索资源包"><button id="shSearch">FTS5 检索</button><button id="shStatus">索引状态</button><pre id="shMsg"></pre></section>
-<section><h2>Elephant · 闲置硬盘分布式存储</h2><small>默认关闭，配置预算后预留可用安全底线（默认 1.5 GiB），避免写满系统盘。</small><br>
-<input type="number" id="elBudget" min="0" placeholder="预算 GiB (0关闭)">
+<section><h2>Elephant · 闲置硬盘分布式存储</h2><small>默认开启 RS(4+2) 纠删冷备，自动预留可用安全底线（默认 1.5 GiB），避免写满系统盘。</small><br>
+<input type="number" id="elBudget" min="0" placeholder="预算 GiB (0自动)">
 <input type="number" id="elMinFree" min="0" placeholder="安全余量 MiB (默认1500)">
 <label><input type="checkbox" id="elEnabled">启用 Elephant 闲置空间贡献</label>
 <button id="elLoad">读取状态</button><button id="elSave">保存配额</button><pre id="elMsg"></pre></section>
@@ -92,6 +104,10 @@ async function refresh(ids){
  btn(el,'取消分配',()=>change('remove',j))
  }
 }
+$('mhStatus').onclick=run(async()=>{$('mhMsg').textContent=JSON.stringify(await fetch('/api/privacy').then(r=>r.json()),null,2)})
+$('mhCard').onclick=run(async()=>{$('mhMsg').textContent=JSON.stringify(await api('privacy',{op:'peer_card'}),null,2)})
+$('mhSync').onclick=run(async()=>{$('mhMsg').textContent=JSON.stringify(await api('privacy',{op:'relay_sync'}),null,2)})
+$('mhJoin').onclick=run(async()=>{const card=JSON.parse($('mhPeerInput').value);$('mhMsg').textContent=JSON.stringify(await api('privacy',{op:'join_peer',peer_card:card}),null,2)})
 $('sendNotice').onclick=run(async()=>{
  if(!confirm('将这条消息广播给公开社区节点？'))return
  $('notices').textContent=(await api('bulletin',{message:$('notice').value})).result

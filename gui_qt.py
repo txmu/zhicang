@@ -1,4 +1,4 @@
-"""Native Qt6 (PySide6 / PyQt6) desktop client modeled on qBittorrent's 3-pane layout (v1.4.0)."""
+"""Native Qt6 (PySide6 / PyQt6) desktop client modeled on qBittorrent's 3-pane layout (v1.4.1)."""
 import base64
 import json
 import threading
@@ -211,17 +211,22 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
         self.chk_clear_fb = QtWidgets.QCheckBox('Allow clearnet fallback when no proxy available (default OFF)')
         self.chk_anon_bt = QtWidgets.QCheckBox('Force BT anonymous_mode + disable UDP DHT/UPnP/LSD')
         self.chk_anon_bt.setChecked(True)
+        self.chk_multihop_relay = QtWidgets.QCheckBox('Participate as Ziokt Community Multi-Hop Relay (reciprocal, zero content keys)')
+        self.chk_multihop_relay.setChecked(True)
+        self.lbl_relay = QtWidgets.QLabel('Relay: ...')
         btn_priv = QtWidgets.QPushButton('Save Privacy Policy')
         btn_priv.setProperty('primary', True)
         btn_priv.clicked.connect(self.action_save_privacy)
         prl.addWidget(QtWidgets.QLabel('Route:'), 0, 0); prl.addWidget(self.lbl_priv, 0, 1, 1, 3)
-        prl.addWidget(QtWidgets.QLabel('Mode:'), 1, 0); prl.addWidget(self.cb_priv_mode, 1, 1, 1, 3)
-        prl.addWidget(QtWidgets.QLabel('Tor SOCKS5:'), 2, 0); prl.addWidget(self.sp_tor_port, 2, 1)
-        prl.addWidget(QtWidgets.QLabel('I2P SAM:'), 2, 2); prl.addWidget(self.sp_i2p_port, 2, 3)
-        prl.addWidget(QtWidgets.QLabel('SOCKS5:'), 3, 0); prl.addWidget(self.sp_socks_port, 3, 1)
-        prl.addWidget(self.chk_anon_bt, 3, 2, 1, 2)
-        prl.addWidget(self.chk_clear_fb, 4, 0, 1, 2); prl.addWidget(btn_priv, 4, 2, 1, 2)
-        prl.setRowStretch(5, 1)
+        prl.addWidget(QtWidgets.QLabel('Community Relay:'), 1, 0); prl.addWidget(self.lbl_relay, 1, 1, 1, 3)
+        prl.addWidget(QtWidgets.QLabel('Mode:'), 2, 0); prl.addWidget(self.cb_priv_mode, 2, 1, 1, 3)
+        prl.addWidget(QtWidgets.QLabel('Tor SOCKS5:'), 3, 0); prl.addWidget(self.sp_tor_port, 3, 1)
+        prl.addWidget(QtWidgets.QLabel('I2P SAM:'), 3, 2); prl.addWidget(self.sp_i2p_port, 3, 3)
+        prl.addWidget(QtWidgets.QLabel('SOCKS5:'), 4, 0); prl.addWidget(self.sp_socks_port, 4, 1)
+        prl.addWidget(self.chk_anon_bt, 4, 2, 1, 2)
+        prl.addWidget(self.chk_multihop_relay, 5, 0, 1, 4)
+        prl.addWidget(self.chk_clear_fb, 6, 0, 1, 2); prl.addWidget(btn_priv, 6, 2, 1, 2)
+        prl.setRowStretch(7, 1)
         priv_scroll.setWidget(priv_w)
         self.tab_idx_privacy = self._add_tab(priv_scroll, 'tab.privacy')
 
@@ -569,8 +574,12 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
         if priv:
             rt = priv.get('route') or {}
             pr = priv.get('probe') or {}
+            rl = priv.get('multihop_relay') or {}
             self.lbl_priv.setText(
                 f"{rt.get('transport')} ({rt.get('reason')}) · Tor:{pr.get('tor_socks_ready')} · I2P:{pr.get('i2p_sam_ready') or pr.get('i2p_http_ready')} · Blocked:{rt.get('blocked')}"
+            )
+            self.lbl_relay.setText(
+                f"{'ONLINE' if rl.get('running') else 'OFFLINE'} · {rl.get('announce_host', '')}:{rl.get('port', 0)} · Peers:{rl.get('discovered_relays', 0)} dir / {rl.get('joined_peer_cards', 0)} cards · Key:{(rl.get('public_key') or '')[:16]}…"
             )
             cfg = priv.get('config') or {}
             if cfg and not getattr(self, '_priv_loaded', False):
@@ -583,6 +592,7 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
                 self.sp_socks_port.setValue(int(cfg.get('socks5_port', 0)))
                 self.chk_clear_fb.setChecked(bool(cfg.get('allow_clearnet_fallback')))
                 self.chk_anon_bt.setChecked(bool(cfg.get('force_anonymous_bt', True)))
+                self.chk_multihop_relay.setChecked(bool(cfg.get('multihop_participate_as_relay', True)))
 
         self.txt_tasks.setPlainText(json.dumps(snap.get('contribution') or {'online': False}, indent=2, ensure_ascii=False))
 
@@ -910,6 +920,7 @@ class ZhicangQtWindow(QtWidgets.QMainWindow):
                 'socks5_port': self.sp_socks_port.value(),
                 'allow_clearnet_fallback': self.chk_clear_fb.isChecked(),
                 'force_anonymous_bt': self.chk_anon_bt.isChecked(),
+                'multihop_participate_as_relay': self.chk_multihop_relay.isChecked(),
             })
             QtWidgets.QMessageBox.information(self, 'OK', 'Privacy policy updated.')
             self.refresh_all()

@@ -118,15 +118,28 @@ class GuiSuiteTests(unittest.TestCase):
         here = Path(__file__).resolve().parent
         html = (here / 'desktop.html').read_text(encoding='utf-8')
         lib_html = (here / 'library.html').read_text(encoding='utf-8')
-        self.assertEqual(identity.VERSION, '1.4.0')
-        for doc in (html, lib_html):
+        idx_html = (here / 'index.html').read_text(encoding='utf-8')
+        exp_html = (here / 'explorer.html').read_text(encoding='utf-8')
+        mng_html = (here / 'manage.html').read_text(encoding='utf-8')
+        self.assertEqual(identity.VERSION, '1.4.1')
+        for doc in (html, lib_html, idx_html, exp_html, mng_html):
             self.assertNotIn('cdn.jsdelivr', doc)
             self.assertNotIn('unpkg.com', doc)
             self.assertNotIn('cdnjs.cloudflare', doc)
+            self.assertIn('viewport-fit=cover', doc)
         for ep in ('/api/swarmholler', '/api/bt-policy', '/api/elephant', '/api/privacy', '/api/governance', '/api/migrate', '/api/bagit', '/api/reader', '/api/news', '/api/i18n'):
             self.assertIn(ep, html)
         for ep in ('/api/reader', '/api/news', '/api/feeds', '/api/i18n', '/feeds/all.atom', '/feeds/subscriptions.opml'):
             self.assertIn(ep, lib_html)
+        # Mobile-responsive UX & reciprocal relay markers
+        self.assertIn('mob-bottom', lib_html)
+        self.assertIn('mob-subbar', lib_html)
+        self.assertIn('btnMobFilters', html)
+        self.assertIn('privRelay', html)
+        self.assertIn('btnExportCard', html)
+        self.assertIn('data-label', idx_html)
+        self.assertIn('data-label', exp_html)
+        self.assertIn('mhCard', mng_html)
 
 
 if __name__ == '__main__':

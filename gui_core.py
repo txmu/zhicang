@@ -118,8 +118,13 @@ def status_bar_summary(snap, locale='zh-CN', data_dir=None):
 
     att_key = f"att.{att.get('status')}" if att.get('status') in ('cross_verified', 'single_witness', 'unverified') else 'att.unverified'
     att_label = i18n.t(att_key, loc, data_dir=data_dir)
+    relay = priv.get('multihop_relay') or {}
+    relay_txt = (
+        f" · ⇄ {i18n.t('sb.relay_on', loc, data_dir=data_dir)} :{relay.get('port', 0)}"
+        if relay.get('running') else ''
+    )
     rs_txt = f"RS({el.get('rs_data_shards', 4)}+{el.get('rs_parity_shards', 2)}) #{el.get('shard_count', 0)}"
-    mid_txt = f"{shield} · {plat.get('system', platform_compat.SYSTEM)}/{plat.get('machine', '')} · {att_label} · {rs_txt} · {i18n.t('sb.free', loc, data_dir=data_dir)} {format_bytes(el.get('free_bytes', 0))}"
+    mid_txt = f"{shield}{relay_txt} · {plat.get('system', platform_compat.SYSTEM)}/{plat.get('machine', '')} · {att_label} · {rs_txt} · {i18n.t('sb.free', loc, data_dir=data_dir)} {format_bytes(el.get('free_bytes', 0))}"
     rate_txt = f"{i18n.t('sb.rate', loc, data_dir=data_dir)} ↑{format_speed_kib(pol.get('upload_limit_kib'), loc, data_dir=data_dir)} ↓{format_speed_kib(pol.get('download_limit_kib'), loc, data_dir=data_dir)} · {i18n.t('sb.stall_retry', loc, data_dir=data_dir)} {pol.get('stall_retry_seconds', 600)}s"
     return chain_txt, mid_txt, rate_txt
 

@@ -1,4 +1,4 @@
-name: Zhicang Cross-Platform Verification (v1.4.0)
+name: Zhicang Cross-Platform Verification (v1.4.1)
 
 on:
   push:
@@ -165,6 +165,8 @@ jobs:
                 tmp = Path(td).resolve()
                 port = ci_verify_gui._free_port()
                 client, _app = ci_verify_gui._start_embedded_server(tmp / 'data', port)
+                priv_bsd = client._get('/api/privacy')
+                assert priv_bsd['config']['mode'] == 'ziokt_multihop' and priv_bsd['multihop_relay']['running'], f'Reciprocal relay did not auto-start on FreeBSD: {priv_bsd}'
                 seed_info = ci_verify_gui._seed_sample_data(client, tmp)
                 tk_res = ci_verify_gui.verify_tk(client, out_dir, 'freebsd', tmp)
                 results = {'tk': tk_res}

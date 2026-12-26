@@ -362,7 +362,43 @@ class Server(BaseHTTPRequestHandler):
                     return self.reply(privacy.start_multihop_bridge(data_dir=root, host="127.0.0.1", port=int(d.get("port", 0))))
                 if op == "bridge_stop":
                     return self.reply(privacy.stop_multihop_bridge())
-                return self.reply(privacy.save(d, data_dir=root))
+                if op == "relay_start":
+                    return self.reply(privacy.start_multihop_relay(data_dir=root, force=bool(d.get("force", False))))
+                if op == "relay_stop":
+                    return self.reply(privacy.stop_multihop_relay(data_dir=root))
+                if op == "relay_sync":
+                    return self.reply(privacy.sync_multihop_directory(data_dir=root))
+                if op == "peer_card":
+                    return self.reply(privacy.export_multihop_peer_card(data_dir=root, label=d.get("label", "")))
+                if op == "join_peer":
+                    return self.reply(privacy.join_multihop_peer(root, d["peer_card"], auto_restart=bool(d.get("auto_restart", True))))
+                if op == "join_mesh":
+                    return self.reply(privacy.join_community_mesh(
+                        root,
+                        d["policy"],
+                        d["owner"],
+                        ca_pems=d.get("ca_pems", ()),
+                        bootstrap_peers=d.get("bootstrap_peers", ()),
+                        allowed_networks=d.get("allowed_networks"),
+                        extra_targets=d.get("extra_targets"),
+                        trusted_clients=d.get("trusted_clients", ()),
+                        auto_restart=bool(d.get("auto_restart", True)),
+                    ))
+                st = privacy.save(d, data_dir=root)
+                if not HOSTED:
+                    cfg_now = st["config"]
+                    if cfg_now["mode"] == "ziokt_multihop" and cfg_now.get("multihop_participate_as_relay", True):
+                        try:
+                            privacy.start_multihop_relay(data_dir=root, cfg=cfg_now)
+                        except Exception:
+                            pass
+                    else:
+                        try:
+                            privacy.stop_multihop_relay(data_dir=root)
+                        except Exception:
+                            pass
+                    st = privacy.status(root)
+                return self.reply(st)
             if action == "i18n":
                 op = d.get("op", "")
                 if op == "install_pack":
@@ -959,6 +995,13 @@ def start():
         ziokt_instance.bootstrap(root)
     except Exception:
         pass
+    if not HOSTED:
+        try:
+            pcfg = privacy.load(root)
+            if pcfg.get("mode") == "ziokt_multihop" and pcfg.get("multihop_participate_as_relay", True):
+                privacy.start_multihop_relay(root, cfg=pcfg)
+        except Exception:
+            pass
     export_public(root/"public.html")
     if HOSTED or os.getenv("ZC_AUTO_SYNC")=="1":threading.Thread(target=refresh,daemon=True).start()
     LocalServer(("127.0.0.1", PORT), Server).serve_forever()
@@ -970,7 +1013,7 @@ if __name__ == "__main__":
             url,
             data_dir=root,
             headers={
-                "User-Agent": "Ziokt-Library/1.4",
+                "User-Agent": "Ziokt-Library/1.4.1",
                 "Accept": "application/json",
             },
             timeout=30,

@@ -1,41 +1,44 @@
 <!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>知藏 · 桌面客户端 (qBittorrent 风格工作台 1.4)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>知藏 · 桌面客户端 (qBittorrent 风格工作台 1.4.1)</title>
 <link rel="alternate" type="application/atom+xml" title="Ziokt Atom" href="/feeds/all.atom">
 <style>
 :root{--bg:#f4f5f2;--panel:#ffffff;--bar:#edf1ee;--border:#d4ddd7;--fg:#17322e;--muted:#5a706b;--accent:#156653;--hover:#e7f3ee;--sel:#d8ece4}
 [data-theme="dark"]{--bg:#141b19;--panel:#1c2522;--bar:#18201d;--border:#2d3d38;--fg:#e3ece8;--muted:#96ada6;--accent:#239378;--hover:#243530;--sel:#1e453b}
-*{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;overflow:hidden}
+*{box-sizing:border-box}html,body{height:100%;max-width:100%;overflow-x:clip;margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;overflow-y:hidden;-webkit-tap-highlight-color:transparent}
 body{display:flex;flex-direction:column}
 .toolbar{display:flex;align-items:center;gap:6px;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap}
-.toolbar b{font-size:15px;margin-right:6px;color:var(--accent)}
+.toolbar b{font-size:15px;margin-right:6px;color:var(--accent);white-space:nowrap}
 .toolbar .sp{flex:1}
-button,input,select,textarea{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:5px;padding:4px 10px}
+.mob-only{display:none}
+button,input,select,textarea{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:5px;padding:4px 10px;max-width:100%}
 button{cursor:pointer}button:hover{background:var(--hover);border-color:var(--accent)}
 .primary{background:var(--accent);color:#fff;border-color:var(--accent)}.primary:hover{opacity:.9;background:var(--accent)}
-.workspace{flex:1;display:flex;min-height:0}
-.sidebar{width:235px;min-width:190px;max-width:300px;background:var(--panel);border-right:1px solid var(--border);overflow:auto;padding:8px 6px;user-select:none}
+.workspace{flex:1;display:flex;min-height:0;position:relative}
+.sidebar{width:235px;min-width:190px;max-width:300px;background:var(--panel);border-right:1px solid var(--border);overflow:auto;-webkit-overflow-scrolling:touch;padding:8px 6px;user-select:none}
 .sidebar h4{margin:10px 6px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}
 .sitem{display:flex;justify-content:space-between;align-items:center;padding:5px 8px;border-radius:5px;cursor:pointer}
 .sitem:hover{background:var(--hover)}.sitem.active{background:var(--sel);font-weight:600}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.drawer-backdrop{display:none;position:fixed;inset:0;background:rgba(0,0,0,.42);z-index:45}
 .main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 .searchbar{display:flex;gap:6px;padding:6px 8px;background:var(--bar);border-bottom:1px solid var(--border);flex-wrap:wrap}
-.searchbar input{flex:1;min-width:180px}
-.tablewrap{flex:1;overflow:auto;background:var(--panel)}
+.searchbar input{flex:1;min-width:160px}
+.tablewrap{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;background:var(--panel)}
 table{width:100%;border-collapse:collapse;font-size:12.5px}
 th,td{padding:6px 8px;border-bottom:1px solid var(--border);text-align:left;white-space:nowrap}
 th{position:sticky;top:0;background:var(--bar);color:var(--muted);font-weight:600;z-index:1}
 td:first-child{white-space:normal;min-width:240px;max-width:520px;overflow-wrap:anywhere}
 tr:hover td{background:var(--hover)}
 .inspector{height:275px;min-height:190px;display:flex;flex-direction:column;border-top:2px solid var(--border);background:var(--panel)}
-.tabbar{display:flex;gap:2px;padding:4px 8px 0;background:var(--bar);border-bottom:1px solid var(--border);overflow-x:auto}
+.tabbar{display:flex;gap:2px;padding:4px 8px 0;background:var(--bar);border-bottom:1px solid var(--border);overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.tabbar::-webkit-scrollbar{display:none}
 .tab{padding:5px 11px;border:1px solid transparent;border-bottom:0;border-radius:5px 5px 0 0;cursor:pointer;color:var(--muted);white-space:nowrap}
 .tab.active{background:var(--panel);border-color:var(--border);color:var(--fg);font-weight:600}
-.tabpane{flex:1;overflow:auto;padding:8px 12px;display:none}.tabpane.active{display:block}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
+.tabpane{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:8px 12px;display:none}.tabpane.active{display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
 .kv{background:var(--bar);border:1px solid var(--border);border-radius:6px;padding:8px}
 .kv small{display:block;color:var(--muted);font-size:11px}.kv strong{font-size:14px;overflow-wrap:anywhere}
 .pbar{height:10px;background:var(--bar);border-radius:5px;overflow:hidden;margin:6px 0;border:1px solid var(--border)}
@@ -43,13 +46,36 @@ tr:hover td{background:var(--hover)}
 .formrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:5px 0}
 .formrow label{display:flex;align-items:center;gap:4px}
 pre{margin:6px 0 0;background:var(--bar);border:1px solid var(--border);border-radius:6px;padding:8px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
-.statusbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:4px 10px;background:var(--bar);border-top:1px solid var(--border);font-size:12px;color:var(--muted);flex-wrap:wrap}
+.statusbar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 10px;background:var(--bar);border-top:1px solid var(--border);font-size:12px;color:var(--muted);flex-wrap:wrap}
 #toast{color:var(--accent);font-weight:600}
-@media(max-width:760px){.sidebar{display:none}.inspector{height:285px}}
+@media(max-width:860px){
+  html,body{height:auto;min-height:100%;overflow-y:auto}
+  .mob-only{display:inline-flex;align-items:center}
+  .toolbar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:8px;gap:6px;position:sticky;top:0;z-index:30}
+  .toolbar::-webkit-scrollbar{display:none}
+  .toolbar>*{flex:0 0 auto}
+  .toolbar .sp{display:none}
+  button,input,select,textarea{min-height:40px;font-size:15px}
+  .sidebar{display:none;position:fixed;inset:0 auto 0 0;z-index:50;width:min(290px,84vw);max-width:none;box-shadow:4px 0 24px rgba(0,0,0,.3);padding:12px 10px}
+  body.drawer-open .sidebar{display:block}
+  body.drawer-open .drawer-backdrop{display:block}
+  .sitem{padding:10px;font-size:14px}
+  .searchbar{padding:8px}
+  .searchbar input{min-width:0;width:100%;flex:1 1 100%}
+  .searchbar select{flex:1}
+  .tablewrap{max-height:42vh;min-height:200px}
+  td:first-child{min-width:170px}
+  .inspector{height:auto;min-height:320px}
+  .tab{padding:9px 12px;font-size:13.5px}
+  .grid{grid-template-columns:1fr 1fr}
+  .statusbar{padding:8px 10px calc(8px + env(safe-area-inset-bottom));font-size:11.5px;gap:4px}
+}
 </style>
 <body>
+<div class="drawer-backdrop" id="drawerBackdrop"></div>
 <div class="toolbar">
-  <b>◩ 知藏 1.4</b>
+  <button type="button" id="btnMobFilters" class="mob-only" aria-label="Filters">☰ <span data-i18n="mobile.filters">筛选</span></button>
+  <b>◩ 知藏 1.4.1</b>
   <button id="btnRefresh" class="primary" data-i18n="btn.refresh">刷新</button>
   <button id="btnScrub" data-i18n="btn.scrub">位腐烂巡检</button>
   <button id="btnCsv" data-i18n="btn.export_csv">导出 CSV</button>
@@ -149,13 +175,20 @@ pre{margin:6px 0 0;background:var(--bar);border:1px solid var(--border);border-r
       <div class="tabpane" id="tPrivacy">
         <div class="grid" id="privGrid"></div>
         <div class="formrow">
-          <label>匿名模式 <select id="privMode"><option value="ziokt_multihop">Ziokt 社区多跳代理 (默认 · 断网防泄露)</option><option value="auto_onion">自动匿名优先 (多跳/Tor/I2P)</option><option value="tor_strict">严格 Tor</option><option value="i2p_strict">严格 I2P</option><option value="socks5">自定义 SOCKS5</option><option value="clearnet_opt_in">显式明网</option></select></label>
+          <label>匿名模式 <select id="privMode"><option value="ziokt_multihop">Ziokt 社区多跳代理 (默认 · 互惠中继 · 断网防泄露)</option><option value="auto_onion">自动匿名优先 (多跳/Tor/I2P)</option><option value="tor_strict">严格 Tor</option><option value="i2p_strict">严格 I2P</option><option value="socks5">自定义 SOCKS5</option><option value="clearnet_opt_in">显式明网</option></select></label>
           <label>Tor 端口 <input type="number" id="privTorPort" value="9050" style="width:78px"></label>
           <label>I2P SAM <input type="number" id="privI2pPort" value="7656" style="width:78px"></label>
           <label>SOCKS5 <input type="number" id="privSocksPort" value="0" style="width:78px"></label>
+          <label><input type="checkbox" id="privRelay" checked> <span data-i18n="privacy.reciprocal_label">本机作为 Ziokt 社区多跳中继节点参与（互惠原则，零内容密钥）</span></label>
           <label><input type="checkbox" id="privClearFb"> 无代理允许明网</label>
           <button id="btnSavePriv" class="primary">保存匿名策略</button>
         </div>
+        <div class="formrow">
+          <button id="btnExportCard">导出本机 Peer Card</button>
+          <input id="privJoinCard" placeholder="粘贴对端 Peer Card JSON 互惠组网..." style="flex:1;min-width:180px">
+          <button id="btnJoinCard">互惠接入对端</button>
+        </div>
+        <pre id="privRelayOut" hidden></pre>
       </div>
 
       <div class="tabpane" id="tPolicy">
@@ -275,7 +308,7 @@ function renderSidebar(stats,catRows){
    left.append(txt)
    const right=document.createElement('small'); right.textContent=cnt!=null?cnt:''
    el.append(left,right)
-   el.onclick=()=>{filter[key]=val;renderSidebar(stats,catRows);runSearch()}
+   el.onclick=()=>{filter[key]=val;document.body.classList.remove('drawer-open');renderSidebar(stats,catRows);runSearch()}
    sb.append(el)
   }
  }
@@ -406,9 +439,10 @@ async function refreshAll(){
   $('generalMeta').textContent=JSON.stringify({ziokt_subsystems:zinst?.subsystems,features:plat?.features},null,2)
 
   if(priv){
-   const pr=priv.probe||{}, cf=priv.config||{}
-   kv($('privGrid'),[['Route',shield],['Ziokt Multi-Hop',pr.ziokt_multihop_ready?`Ready (${pr.ziokt_multihop?.hop_count||2} hops)`:'Unconfigured'],['Tor SOCKS5',pr.tor_socks_ready?'Ready':'Offline'],['I2P SAM',pr.i2p_sam_ready?'Ready':'Offline']])
-   if(!privLoaded&&cf.mode){privLoaded=true;$('privMode').value=cf.mode;$('privTorPort').value=cf.tor_socks_port||9050;$('privI2pPort').value=cf.i2p_sam_port||7656;$('privSocksPort').value=cf.socks5_port||0;$('privClearFb').checked=!!cf.allow_clearnet_fallback}
+   const pr=priv.probe||{}, cf=priv.config||{}, rl=priv.multihop_relay||{}
+   const rlTxt=rl.running?`${i18nMap['privacy.relay_online']||'社区中继在线'} :${rl.port} (${rl.discovered_relays||0} dir / ${rl.joined_peer_cards||0} cards)`:(i18nMap['privacy.relay_offline']||'社区中继未启动')
+   kv($('privGrid'),[['Route',shield],['Reciprocal Relay',rlTxt],['Ziokt Multi-Hop',pr.ziokt_multihop_ready?`Ready (${pr.ziokt_multihop?.hop_count||2} hops)`:'Awaiting >=2 peers'],['Tor / I2P',`Tor:${pr.tor_socks_ready?'ON':'OFF'} · I2P:${pr.i2p_sam_ready?'ON':'OFF'}`]])
+   if(!privLoaded&&cf.mode){privLoaded=true;$('privMode').value=cf.mode;$('privTorPort').value=cf.tor_socks_port||9050;$('privI2pPort').value=cf.i2p_sam_port||7656;$('privSocksPort').value=cf.socks5_port||0;$('privClearFb').checked=!!cf.allow_clearnet_fallback;$('privRelay').checked=cf.multihop_participate_as_relay!==false}
   }
 
   if(contrib&&contrib.budget){
@@ -434,8 +468,9 @@ async function refreshAll(){
   $('attestSummary').textContent=`Validators/Publishers: ${gov?.active_publisher_count||1} (quorum ${gov?.quorum_threshold||1})`
   $('chainDetail').textContent=JSON.stringify({governance:gov,chain_status:chSt,explorer_summary:exSum,recent_catalogs:exCat?.catalogs||[],attestations:att},null,2)
 
+  const rlSb=priv?.multihop_relay?.running?` · ⇄ ${i18nMap['sb.relay_on']||'互惠中继在线'} :${priv.multihop_relay.port}`:''
   $('sbLeft').textContent=`SaveAnna #${height??'—'} · DHT ${mesh?.dht??0} · ${i18nMap['sb.history_seeds']||'历史做种'} ${mesh?.history_seeding??0}/${mesh?.history_tracked??0}`
-  $('sbMid').textContent=`${shield} · ${plat?.system||''}/${plat?.machine||''} · RS(${el?.rs_data_shards||4}+${el?.rs_parity_shards||2}) · ${i18nMap['sb.free']||'余量'} ${fmtBytes(el?.free_bytes)}`
+  $('sbMid').textContent=`${shield}${rlSb} · ${plat?.system||''}/${plat?.machine||''} · RS(${el?.rs_data_shards||4}+${el?.rs_parity_shards||2}) · ${i18nMap['sb.free']||'余量'} ${fmtBytes(el?.free_bytes)}`
   $('sbRight').textContent=`${i18nMap['sb.rate']||'限速'} ↑${fmtRate(pol?.upload_limit_kib)} ↓${fmtRate(pol?.download_limit_kib)} · ${i18nMap['sb.stall_retry']||'停滞重试'} ${pol?.stall_retry_seconds??600}s`
  }catch(e){toast(e.message)}
 }
@@ -453,7 +488,11 @@ $('maxGb').onchange=$('sort').onchange=runSearch
 $('btnTheme').onclick=()=>{document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'':'dark'}
 $('btnSavePol').onclick=async()=>{try{await postJson('/api/bt-policy',{upload_limit_kib:+$('pUp').value||0,download_limit_kib:+$('pDown').value||0,connections_limit:+$('pConn').value||0,active_downloads:+$('pAd').value||0,active_seeds:+$('pAs').value||0,stall_retry_seconds:+$('pStall').value||0,enable_upnp:$('pUpnp').checked,enable_natpmp:$('pNat').checked,enable_lsd:$('pLsd').checked},true);toast('BT 策略已保存');refreshAll()}catch(e){toast(e.message)}}
 $('btnSaveEl').onclick=async()=>{try{await postJson('/api/elephant',{enabled:$('elEn').checked,budget_bytes:Math.round((+$('elGb').value||0)*1073741824),min_free_bytes:Math.round((+$('elMin').value||1500)*1048576)},true);toast('Elephant 配额已保存');refreshAll()}catch(e){toast(e.message)}}
-$('btnSavePriv').onclick=async()=>{try{await postJson('/api/privacy',{mode:$('privMode').value,tor_socks_port:+$('privTorPort').value||9050,i2p_sam_port:+$('privI2pPort').value||7656,socks5_port:+$('privSocksPort').value||0,allow_clearnet_fallback:$('privClearFb').checked},true);toast('匿名路由策略已保存');refreshAll()}catch(e){toast(e.message)}}
+$('btnMobFilters').onclick=()=>document.body.classList.toggle('drawer-open')
+$('drawerBackdrop').onclick=()=>document.body.classList.remove('drawer-open')
+$('btnSavePriv').onclick=async()=>{try{await postJson('/api/privacy',{mode:$('privMode').value,tor_socks_port:+$('privTorPort').value||9050,i2p_sam_port:+$('privI2pPort').value||7656,socks5_port:+$('privSocksPort').value||0,allow_clearnet_fallback:$('privClearFb').checked,multihop_participate_as_relay:$('privRelay').checked},true);toast('匿名路由策略已保存');refreshAll()}catch(e){toast(e.message)}}
+$('btnExportCard').onclick=async()=>{try{const c=await postJson('/api/privacy',{op:'peer_card'},true);$('privRelayOut').hidden=false;$('privRelayOut').textContent=JSON.stringify(c,null,2);toast('已导出本机签名 Peer Card')}catch(e){toast(e.message)}}
+$('btnJoinCard').onclick=async()=>{try{const raw=$('privJoinCard').value.trim();if(!raw)throw Error('请先粘贴对端 Peer Card JSON');const res=await postJson('/api/privacy',{op:'join_peer',peer_card:JSON.parse(raw)},true);$('privRelayOut').hidden=false;$('privRelayOut').textContent=JSON.stringify(res,null,2);$('privJoinCard').value='';toast('已验签并互惠接入对端中继');refreshAll()}catch(e){toast(e.message)}}
 $('btnRepairRs').onclick=async()=>{try{const r=await postJson('/api/elephant-erasure',{op:'repair_all',repair:true},true);toast(`RS 巡检完成：健康 ${r.healthy} / 修复 ${r.repaired_shards}`);refreshAll()}catch(e){toast(e.message)}}
 $('btnRunMig').onclick=async()=>{try{const op=$('migOp').value,v=$('migPath').value.trim();if(!v)throw Error('请输入路径或 URL');const body=op==='opds_fetch'?{op,url:v}:op==='export_calibre'?{op,dest_dir:v}:{op,path:v,encode_rs:true};const r=await postJson('/api/migrate',body,true);$('migResult').textContent=JSON.stringify(r,null,2);toast('完成');refreshAll()}catch(e){toast(e.message)}}
 $('btnDlBundle').onclick=()=>{const k=$('adminKey').value.trim();if(!k)return toast('请先输入管理员密钥');const f=document.createElement('form');f.method='POST';f.action='/api/migrate-bundle';const inp=document.createElement('input');inp.type='hidden';inp.name='key';inp.value=k;f.append(inp);document.body.append(f);f.submit();f.remove()}

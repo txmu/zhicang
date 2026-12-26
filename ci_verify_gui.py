@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end headless/native GUI verification harness for GitHub Actions CI (Linux/Windows/macOS/FreeBSD, v1.4.0)."""
+"""End-to-end headless/native GUI verification harness for GitHub Actions CI (Linux/Windows/macOS/FreeBSD, v1.4.1)."""
 import argparse
 import io
 import json
@@ -631,6 +631,73 @@ def verify_web(client: gui_core.ZhicangClient, out_dir: Path, tag: str):
         p6 = out_dir / f'web-{tag}-library-feeds-ja.png'
         page.screenshot(path=str(p6))
         shots.append({'file': p6.name, 'bytes': p6.stat().st_size})
+
+        # 3. Verify Mobile Web UI (390x844 touch viewport, ZERO horizontal overflow across all pages!)
+        mob_ctx = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True)
+        mp = mob_ctx.new_page()
+        mp.on('console', lambda m: console_errors.append('mobile:' + m.text) if m.type == 'error' else None)
+        mp.on('pageerror', lambda e: page_errors.append('mobile:' + str(e)))
+
+        def assert_no_h_overflow(name):
+            sw, iw = mp.evaluate('() => [document.documentElement.scrollWidth, window.innerWidth]')
+            assert sw <= iw + 2, f'Mobile horizontal overflow on {name}: scrollWidth={sw} > innerWidth={iw}'
+
+        # Mobile 1: Public Observatory Home (card-list catalog + scrollable pill nav)
+        mp.goto(client.base_url + '/', wait_until='domcontentloaded', timeout=30000)
+        mp.wait_for_function('document.querySelectorAll("#body tr").length >= 10', timeout=15000)
+        assert_no_h_overflow('/')
+        pm1 = out_dir / f'web-{tag}-mobile-home.png'
+        mp.screenshot(path=str(pm1))
+        shots.append({'file': pm1.name, 'bytes': pm1.stat().st_size})
+
+        # Mobile 2: /library -> open menu, enter key, tap EPUB book -> auto-switches to full-screen Reader pane!
+        mp.goto(client.base_url + '/library?lang=zh-CN', wait_until='domcontentloaded', timeout=30000)
+        mp.click('#btnMobMenu')
+        mp.fill('#adminKey', client.admin_key)
+        mp.click('#btnMobMenu')
+        mp.click('#btnReloadBooks')
+        mp.wait_for_function('document.querySelectorAll("#booksList .bookcard").length >= 3', timeout=15000)
+        assert_no_h_overflow('/library-shelf')
+        mp.evaluate('''() => {
+            const epub = [...document.querySelectorAll("#booksList .bookcard")].find(c => c.textContent.includes("EPUB"));
+            if (epub) epub.click();
+        }''')
+        mp.wait_for_function('document.getElementById("libReaderPane").classList.contains("mob-active") && document.getElementById("readerText").textContent.includes("Ziokt Library")', timeout=10000)
+        assert_no_h_overflow('/library-reader')
+        pm2 = out_dir / f'web-{tag}-mobile-library-reader.png'
+        mp.screenshot(path=str(pm2))
+        shots.append({'file': pm2.name, 'bytes': pm2.stat().st_size})
+
+        # Mobile 3: /library bottom tab -> Netnews -> tap group -> tap thread -> full-screen article view!
+        mp.click('#mobTabNews')
+        mp.wait_for_function('document.querySelectorAll("#groupsList .item-row").length >= 4', timeout=10000)
+        mp.locator('#groupsList .item-row').first.click()
+        mp.wait_for_function('document.getElementById("newsThreadsPane").classList.contains("mob-active") && document.querySelectorAll("#articlesList .item-row").length >= 2', timeout=10000)
+        mp.locator('#articlesList .item-row').first.click()
+        mp.wait_for_function('document.getElementById("newsArtPane").classList.contains("mob-active")', timeout=10000)
+        assert_no_h_overflow('/library-news')
+        pm3 = out_dir / f'web-{tag}-mobile-library-news.png'
+        mp.screenshot(path=str(pm3))
+        shots.append({'file': pm3.name, 'bytes': pm3.stat().st_size})
+
+        # Mobile 4: /desktop workbench -> slide-over filter drawer + Reciprocal Multi-Hop Privacy tab
+        mp.goto(client.base_url + '/desktop', wait_until='domcontentloaded', timeout=30000)
+        mp.wait_for_function('document.querySelectorAll("#tbody tr").length >= 50', timeout=15000)
+        mp.click('#btnMobFilters')
+        mp.wait_for_function('document.body.classList.contains("drawer-open")', timeout=5000)
+        mp.click('#drawerBackdrop')
+        mp.click('.tab[data-tab="tPrivacy"]')
+        mp.wait_for_function('document.getElementById("privGrid").children.length >= 4', timeout=10000)
+        assert_no_h_overflow('/desktop')
+        pm4 = out_dir / f'web-{tag}-mobile-desktop.png'
+        mp.screenshot(path=str(pm4))
+        shots.append({'file': pm4.name, 'bytes': pm4.stat().st_size})
+
+        # Mobile 5: /explorer (zero horizontal overflow check)
+        mp.goto(client.base_url + '/explorer', wait_until='domcontentloaded', timeout=30000)
+        mp.wait_for_function('document.querySelectorAll("#summary .card").length >= 4', timeout=15000)
+        assert_no_h_overflow('/explorer')
+        mob_ctx.close()
 
         browser.close()
 

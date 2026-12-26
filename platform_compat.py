@@ -313,6 +313,8 @@ def capabilities(here=None):
             'chain_explorer': True,
             'federated_governance': True,
             'ziokt_community_multihop_proxy': True,
+            'ziokt_reciprocal_multihop_relay': True,
+            'mobile_responsive_web_ui': True,
             'privacy_tor_i2p_socks5': True,
             'bagit_rfc8493': True,
             'bitrot_scrub': True,

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>知藏 · Ziokt Library, Reader & Netnews</title>
 <link rel="alternate" type="application/atom+xml" title="Ziokt Unified Atom" href="/feeds/all.atom">
 <link rel="alternate" type="application/rss+xml" title="Ziokt Unified RSS 2.0" href="/feeds/all.rss">
@@ -10,12 +10,15 @@
 :root{--bg:#f5f4ee;--panel:#ffffff;--bar:#ecefe9;--border:#d3ddd6;--fg:#17322e;--muted:#5c726c;--accent:#156653;--hover:#e7f3ee;--sel:#d6ebe2;--paper:#fbfaf4;--paper-fg:#1d2b28}
 [data-theme="dark"]{--bg:#131a18;--panel:#1b2421;--bar:#17201d;--border:#2d3e39;--fg:#e3ede9;--muted:#93aba4;--accent:#25987b;--hover:#233530;--sel:#1e463b;--paper:#18211e;--paper-fg:#dce7e2}
 [data-paper="sepia"]{--paper:#f4ecd8;--paper-fg:#3a2e21}
-*{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}html,body{height:100%;max-width:100%;overflow-x:clip;margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;-webkit-tap-highlight-color:transparent}
 body{display:flex;flex-direction:column;overflow:hidden}
-header{display:flex;align-items:center;gap:8px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap}
+header{display:flex;align-items:center;gap:8px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap;z-index:30}
 header b{font:700 17px serif;color:var(--accent);margin-right:4px}
+.hdr-brand{display:flex;align-items:center;gap:6px}
+.hdr-nav,.hdr-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mob-only{display:none}
 .sp{flex:1}
-button,input,select,textarea{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:5px 10px}
+button,input,select,textarea{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:5px 10px;max-width:100%}
 button{cursor:pointer}button:hover:not(:disabled){background:var(--hover);border-color:var(--accent)}
 button:disabled{opacity:.45;cursor:default}
 .primary{background:var(--accent);color:#fff;border-color:var(--accent)}.primary:hover:not(:disabled){background:var(--accent);opacity:.92}
@@ -23,16 +26,22 @@ button:disabled{opacity:.45;cursor:default}
 [hidden]{display:none!important}
 .view{flex:1;display:none;min-height:0;overflow:hidden}.view.active{display:flex}
 .col{display:flex;flex-direction:column;min-height:0;background:var(--panel)}
+.pane-shelf{width:300px;min-width:250px}
+.pane-notes{width:295px;min-width:240px}
+.pane-groups{width:270px;min-width:220px}
+.pane-threads{width:360px;min-width:260px}
+.pane-feeds{width:370px;min-width:280px}
+.pane-main{flex:1;min-width:0}
 .b-right{border-right:1px solid var(--border)}.b-left{border-left:1px solid var(--border)}
 .phead{padding:8px 12px;background:var(--bar);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-weight:600}
-.scroll{flex:1;overflow:auto;padding:10px}
+.scroll{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:10px}
 .bookcard{padding:9px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:8px;cursor:pointer;transition:background .12s}
 .bookcard:hover{background:var(--hover)}.bookcard.active{background:var(--sel);border-color:var(--accent)}
 .badge{display:inline-block;padding:1px 7px;border-radius:99px;font-size:11px;font-weight:600;background:var(--bar);border:1px solid var(--border);margin-right:5px}
-.reader-stage{flex:1;overflow:auto;background:var(--paper);color:var(--paper-fg);padding:26px min(6%,54px)}
+.reader-stage{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;background:var(--paper);color:var(--paper-fg);padding:26px min(6%,54px)}
 .reader-text{max-width:760px;margin:0 auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85;font-family:Georgia,"Noto Serif SC","Songti SC",serif}
 .comic-box{display:flex;flex-direction:column;align-items:center;gap:10px}
-.comic-box img{max-width:100%;max-height:76vh;border-radius:6px;box-shadow:0 4px 18px rgba(0,0,0,.18)}
+.comic-box img{max-width:100%;max-height:76vh;height:auto;border-radius:6px;box-shadow:0 4px 18px rgba(0,0,0,.18)}
 .pdf-frame{width:100%;height:58vh;border:1px solid var(--border);border-radius:8px;background:#fff;margin-bottom:14px}
 .item-row{padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer}
 .item-row:hover{background:var(--hover)}.item-row.active{background:var(--sel)}
@@ -43,34 +52,78 @@ small{color:var(--muted);font-size:12px}
 a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:13.5px/1.65 system-ui,sans-serif}
 #toast{color:var(--accent);font-weight:600;font-size:13px}
-@media(max-width:900px){.view.active{flex-direction:column;overflow:auto}.b-right,.b-left{border:0;border-bottom:1px solid var(--border)}}
+.mob-subbar{display:none}
+.mob-bottom{display:none}
+@media(max-width:860px){
+  html,body{height:100dvh;overflow:hidden}
+  header{padding:8px 10px;gap:6px}
+  .hdr-brand{width:100%;justify-content:space-between}
+  .hdr-brand b{font-size:16px}
+  .mob-only{display:inline-flex;align-items:center;justify-content:center}
+  .hdr-nav{display:none}
+  .hdr-tools{display:none;width:100%;padding-top:8px;border-top:1px solid var(--border);gap:8px}
+  header.mob-open .hdr-tools{display:flex}
+  .hdr-tools .sp{display:none}
+  .hdr-tools input,.hdr-tools select{flex:1;min-width:120px}
+  button,input,select,textarea{min-height:42px;font-size:16px}
+  .phead button,.phead select{min-height:38px;font-size:14px;padding:5px 9px}
+  .mob-subbar{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;padding:6px 8px;background:var(--bar);border-bottom:1px solid var(--border);flex-shrink:0}
+  .mob-subbar button{min-height:38px;font-size:13.5px;font-weight:600;border-radius:8px;padding:6px 4px;border:1px solid var(--border);background:var(--panel);color:var(--muted)}
+  .mob-subbar button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .view.active{flex-direction:column;overflow:hidden;padding-bottom:calc(58px + env(safe-area-inset-bottom))}
+  .view .col{display:none;width:100%!important;min-width:0!important;flex:1;min-height:0;border:0!important}
+  .view .col.mob-active{display:flex}
+  .reader-stage{padding:16px 14px 28px}
+  .reader-text{font-size:16.5px;line-height:1.85}
+  .comic-box img{max-height:66dvh}
+  .pdf-frame{height:46dvh}
+  .bookcard,.item-row{padding:12px}
+  .mob-bottom{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--panel);border-top:1px solid var(--border);padding:4px 4px calc(4px + env(safe-area-inset-bottom));box-shadow:0 -2px 10px rgba(0,0,0,.06)}
+  .mob-bottom a,.mob-bottom button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:0;background:transparent;color:var(--muted);font-size:11px;min-height:48px;padding:4px 2px;border-radius:8px;text-decoration:none;font-weight:600}
+  .mob-bottom .active{color:var(--accent);background:var(--hover)}
+  .mob-bottom span.ico{font-size:18px;line-height:1}
+}
 </style>
 <body>
-<header>
-  <b>◩ <span data-i18n="app.library_title">知藏 · Ziokt 图书馆与新闻组</span> <small>1.4</small></b>
-  <button class="navtab active" id="tabLibrary" data-i18n="reader.bookshelf">馆藏书架 & 阅读器</button>
-  <button class="navtab" id="tabNews" data-i18n="news.groups">讨论新闻组 (Netnews)</button>
-  <button class="navtab" id="tabFeeds" data-i18n="nav.feeds">RSS / Atom 订阅</button>
-  <a href="/desktop"><button type="button" data-i18n="nav.desktop">桌面工作台</button></a>
-  <a href="/explorer"><button type="button" data-i18n="nav.explorer">区块浏览器</button></a>
-  <a href="/"><button type="button" data-i18n="nav.home">观察站首页</button></a>
+<header id="libHeader">
+  <div class="hdr-brand">
+    <b>◩ <span data-i18n="app.library_title">知藏 · Ziokt 图书馆与新闻组</span> <small>1.4.1</small></b>
+    <button type="button" id="btnMobMenu" class="mob-only" aria-label="Menu" style="min-height:36px;padding:4px 10px;font-size:14px">☰ <span data-i18n="mobile.more">更多</span></button>
+  </div>
+  <div class="hdr-nav">
+    <button class="navtab active" id="tabLibrary" data-i18n="reader.bookshelf">馆藏书架 & 阅读器</button>
+    <button class="navtab" id="tabNews" data-i18n="news.groups">讨论新闻组 (Netnews)</button>
+    <button class="navtab" id="tabFeeds" data-i18n="nav.feeds">RSS / Atom 订阅</button>
+    <a href="/desktop"><button type="button" data-i18n="nav.desktop">桌面工作台</button></a>
+    <a href="/explorer"><button type="button" data-i18n="nav.explorer">区块浏览器</button></a>
+    <a href="/"><button type="button" data-i18n="nav.home">观察站首页</button></a>
+  </div>
   <span class="sp"></span>
   <span id="toast" role="status"></span>
-  <input id="adminKey" type="password" placeholder="admin.key" style="width:145px">
-  <select id="langSel" aria-label="Language">
-    <option value="zh-CN">简体中文</option>
-    <option value="zh-TW">繁體中文</option>
-    <option value="en">English</option>
-    <option value="ja">日本語</option>
-  </select>
-  <label title="导入外部 JSON 语言包 / Import external JSON locale pack" style="padding:4px 8px;border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:12px">+i18n<input id="langPackFile" type="file" accept=".json" hidden></label>
-  <a href="/api/i18n/template?base=en" download="zhicang-locale-template.json" title="下载语言包翻译模板" style="font-size:12px">模板</a>
-  <button id="btnTheme" data-i18n="btn.theme">深色 / 浅色</button>
+  <div class="hdr-tools">
+    <input id="adminKey" type="password" placeholder="admin.key" style="width:145px">
+    <select id="langSel" aria-label="Language">
+      <option value="zh-CN">简体中文</option>
+      <option value="zh-TW">繁體中文</option>
+      <option value="en">English</option>
+      <option value="ja">日本語</option>
+    </select>
+    <label title="导入外部 JSON 语言包 / Import external JSON locale pack" style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:12px">+i18n<input id="langPackFile" type="file" accept=".json" hidden></label>
+    <a href="/api/i18n/template?base=en" download="zhicang-locale-template.json" title="下载语言包翻译模板" style="font-size:12px">模板</a>
+    <button id="btnTheme" data-i18n="btn.theme">深色 / 浅色</button>
+    <a href="/explorer" class="mob-only" style="font-size:13px;padding:6px 8px" data-i18n="nav.explorer">区块浏览器</a>
+    <a href="/manage" class="mob-only" style="font-size:13px;padding:6px 8px" data-i18n="nav.manage">管理台</a>
+  </div>
 </header>
 
 <!-- VIEW 1: ZIOKT LIBRARY & MULTI-FORMAT READER (EPUB / PDF / CBZ / MD / HTML / TXT) -->
 <section class="view active" id="viewLibrary">
-  <aside class="col b-right" style="width:300px;min-width:250px">
+  <div class="mob-subbar" id="mobSubLib">
+    <button type="button" class="active" data-pane="libShelfPane" data-i18n="mobile.shelf">书架</button>
+    <button type="button" data-pane="libReaderPane" data-i18n="mobile.reader">阅读</button>
+    <button type="button" data-pane="libNotesPane" data-i18n="mobile.notes">书签/笔记</button>
+  </div>
+  <aside class="col b-right pane-shelf mob-active" id="libShelfPane">
     <div class="phead">
       <span data-i18n="reader.bookshelf">馆藏书架</span>
       <label class="primary" style="padding:3px 9px;border-radius:6px;cursor:pointer;font-size:12px">
@@ -87,7 +140,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:13.5px/1.65 system
     <div class="scroll" id="booksList"></div>
   </aside>
 
-  <main class="col" style="flex:1;min-width:0">
+  <main class="col pane-main" id="libReaderPane">
     <div class="phead">
       <div class="row" style="margin:0">
         <strong id="readerBookTitle" data-i18n="reader.empty">从书架选择 EPUB / PDF / 漫画 CBZ / Markdown / TXT 开始阅读</strong>
@@ -113,7 +166,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:13.5px/1.65 system
     </div>
   </main>
 
-  <aside class="col b-left" style="width:295px;min-width:240px">
+  <aside class="col b-left pane-notes" id="libNotesPane">
     <div class="phead"><span data-i18n="reader.bookmarks">加密书签</span> & <span data-i18n="reader.notes">加密读书笔记</span></div>
     <div class="scroll">
       <div class="card">
@@ -151,7 +204,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:13.5px/1.65 system
 
 <!-- VIEW 2: ZIOKT NETNEWS DISCUSSION SPACES (3-Pane Thunderbird/Usenet Layout) -->
 <section class="view" id="viewNews">
-  <aside class="col b-right" style="width:270px;min-width:220px">
+  <div class="mob-subbar" id="mobSubNews">
+    <button type="button" class="active" data-pane="newsGroupsPane" data-i18n="mobile.groups">新闻组</button>
+    <button type="button" data-pane="newsThreadsPane" data-i18n="mobile.threads">主题</button>
+    <button type="button" data-pane="newsArtPane" data-i18n="mobile.article">正文/回复</button>
+  </div>
+  <aside class="col b-right pane-groups mob-active" id="newsGroupsPane">
     <div class="phead">
       <span data-i18n="news.groups">讨论新闻组</span>
       <button id="btnReloadGroups" data-i18n="btn.refresh">刷新</button>
@@ -167,7 +225,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:13.5px/1.65 system
     </div>
   </aside>
 
-  <section class="col b-right" style="width:360px;min-width:260px">
+  <section class="col b-right pane-threads" id="newsThreadsPane">
     <div class="phead">
       <span id="curGroupTitle" data-i18n="news.threads">主题线索</span>
       <a id="curGroupAtom" href="/feeds/netnews.atom" target="_blank" style="font-size:12px">Atom ↗</a>
@@ -179,7 +237,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:13.5px/1.65 system
     <div class="scroll" id="articlesList"></div>
   </section>
 
-  <main class="col" style="flex:1;min-width:0">
+  <main class="col pane-main" id="newsArtPane">
     <div class="phead">
       <span id="artSubject">选择讨论文章查看详情</span>
       <button id="btnReplyArt" disabled data-i18n="btn.reply">回复此帖</button>
@@ -210,7 +268,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:13.5px/1.65 system
 
 <!-- VIEW 3: NATIVE ATOM / RSS / JSON FEED / OPML & ANONYMOUS EXTERNAL FEED READER -->
 <section class="view" id="viewFeeds">
-  <aside class="col b-right" style="width:370px;min-width:280px">
+  <div class="mob-subbar" id="mobSubFeeds">
+    <button type="button" class="active" data-pane="feedsSrcPane" data-i18n="mobile.feeds">订阅源</button>
+    <button type="button" data-pane="feedsViewPane" data-i18n="mobile.preview">预览</button>
+  </div>
+  <aside class="col b-right pane-feeds mob-active" id="feedsSrcPane">
     <div class="phead"><span data-i18n="feeds.native">本机原生 Atom / RSS / JSON / OPML</span></div>
     <div class="scroll">
       <div class="card">
@@ -245,7 +307,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:13.5px/1.65 system
       </div>
     </div>
   </aside>
-  <main class="col" style="flex:1;min-width:0">
+  <main class="col pane-main" id="feedsViewPane">
     <div class="phead">
       <span id="feedPreviewTitle">订阅源条目阅读预览</span>
       <button id="btnPreviewLocalAtom" data-i18n="btn.pull_feed">预览本机聚合 Atom</button>
@@ -253,6 +315,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:13.5px/1.65 system
     <div class="scroll" id="feedItemsBox"></div>
   </main>
 </section>
+
+<nav class="mob-bottom" aria-label="Mobile Navigation">
+  <button type="button" id="mobTabLibrary" class="active"><span class="ico">📚</span><span data-i18n="mobile.reader">阅读</span></button>
+  <button type="button" id="mobTabNews"><span class="ico">💬</span><span data-i18n="mobile.groups">新闻组</span></button>
+  <button type="button" id="mobTabFeeds"><span class="ico">📡</span><span data-i18n="mobile.feeds">订阅源</span></button>
+  <a href="/desktop"><span class="ico">🖥</span><span data-i18n="nav.desktop">桌面工作台</span></a>
+  <a href="/"><span class="ico">🏠</span><span data-i18n="nav.home">观察站首页</span></a>
+</nav>
 
 <script>
 const $=id=>document.getElementById(id)
@@ -304,15 +374,26 @@ $('langPackFile').onchange=async e=>{
  }catch(err){toast(err.message)}finally{e.target.value=''}
 }
 
+function setMobPane(viewId,paneId){
+ const view=$(viewId);if(!view)return
+ view.querySelectorAll('.col').forEach(c=>c.classList.toggle('mob-active',c.id===paneId))
+ view.querySelectorAll('.mob-subbar button').forEach(b=>b.classList.toggle('active',b.dataset.pane===paneId))
+}
+for(const [vid,sid] of [['viewLibrary','mobSubLib'],['viewNews','mobSubNews'],['viewFeeds','mobSubFeeds']]){
+ $(sid).querySelectorAll('button').forEach(b=>{b.onclick=()=>setMobPane(vid,b.dataset.pane)})
+}
+$('btnMobMenu').onclick=()=>$('libHeader').classList.toggle('mob-open')
+
 function switchTab(which){
- for(const [btn,view] of [['tabLibrary','viewLibrary'],['tabNews','viewNews'],['tabFeeds','viewFeeds']]){
+ for(const [btn,mobBtn,view] of [['tabLibrary','mobTabLibrary','viewLibrary'],['tabNews','mobTabNews','viewNews'],['tabFeeds','mobTabFeeds','viewFeeds']]){
   $(btn).classList.toggle('active',btn===which)
+  $(mobBtn).classList.toggle('active',btn===which)
   $(view).classList.toggle('active',btn===which)
  }
 }
-$('tabLibrary').onclick=()=>switchTab('tabLibrary')
-$('tabNews').onclick=()=>{switchTab('tabNews');loadGroups()}
-$('tabFeeds').onclick=()=>{switchTab('tabFeeds');loadFeedsDirectory()}
+$('tabLibrary').onclick=$('mobTabLibrary').onclick=()=>switchTab('tabLibrary')
+$('tabNews').onclick=$('mobTabNews').onclick=()=>{switchTab('tabNews');loadGroups()}
+$('tabFeeds').onclick=$('mobTabFeeds').onclick=()=>{switchTab('tabFeeds');loadFeedsDirectory()}
 
 $('btnTheme').onclick=()=>{document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'':'dark'}
 $('paperSel').onchange=()=>{document.documentElement.dataset.paper=$('paperSel').value==='sepia'?'sepia':''}
@@ -361,7 +442,7 @@ function renderBookshelf(){
   card.innerHTML=`<div><span class="badge">${b.format_label}</span><span class="badge visbtn" title="切换本机订阅源可见性 (private/public)">${vis==='public'?'🌐公开':'🔒私有'}</span><strong></strong></div><small>${fmtBytes(b.size)}${pct}${ann}</small>`
   card.querySelector('strong').textContent=b.display_title||b.title
   card.querySelector('.visbtn').onclick=async ev=>{ev.stopPropagation();try{const nxt=vis==='public'?'private':'public';await apiPost('/api/reader',{op:'set_visibility',id:b.id,visibility:nxt},true);toast('可见性已切换为 '+nxt);loadBooks()}catch(e){toast(e.message)}}
-  card.onclick=()=>openBook(b.id)
+  card.onclick=()=>{openBook(b.id);if(window.innerWidth<=860)setMobPane('viewLibrary','libReaderPane')}
   box.append(card)
  }
 }
@@ -524,7 +605,7 @@ async function loadGroups(){
    const el=document.createElement('div');el.className='item-row'+(g.name===curGroup?' active':'')
    el.innerHTML=`<div><strong>${g.name}</strong> <span class="badge">${g.unread}/${g.count}</span></div><small></small>`
    el.querySelector('small').textContent=g.description
-   el.onclick=()=>{curGroup=g.name;loadGroups();loadArticles(g.name)}
+   el.onclick=()=>{curGroup=g.name;loadGroups();loadArticles(g.name);if(window.innerWidth<=860)setMobPane('viewNews','newsThreadsPane')}
    box.append(el)
   }
   const nntp=d.nntp||{}
@@ -556,7 +637,7 @@ function renderArticlesList(list){
   t.textContent=(a.depth?'↳ ':'')+a.subject
   const m=document.createElement('small');m.textContent=`${a.from} · ${a.date||''}`
   el.append(t,m)
-  el.onclick=()=>openArticle(a.id)
+  el.onclick=()=>{openArticle(a.id);if(window.innerWidth<=860)setMobPane('viewNews','newsArtPane')}
   box.append(el)
  }
 }
@@ -645,6 +726,7 @@ async function pullExternal(target){
  try{
   const d=await apiPost('/api/feeds',{op:'pull',target},true)
   renderFeedItems(`${d.title} (${d.format} · ${d.count})`,d.items||[])
+  if(window.innerWidth<=860)setMobPane('viewFeeds','feedsViewPane')
   loadFeedsDirectory()
  }catch(e){toast(e.message)}
 }
@@ -671,6 +753,7 @@ $('btnPreviewLocalAtom').onclick=async()=>{
  try{
   const d=await apiGet('/feeds/all.json')
   renderFeedItems(d.title,(d.items||[]).map(x=>({title:x.title,published:x.date_published,author:(x.authors||[]).map(a=>a.name).join(', '),summary:x.content_text,url:x.url})))
+  if(window.innerWidth<=860)setMobPane('viewFeeds','feedsViewPane')
  }catch(e){toast(e.message)}
 }
 

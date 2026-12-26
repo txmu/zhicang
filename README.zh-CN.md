@@ -4,10 +4,10 @@
 
 **本地优先、默认隐私保护的分布式数字图书馆、公共档案观察站与知识协作网络**
 
-[![版本](https://img.shields.io/badge/版本-1.4.0-156653.svg)](./CHANGELOG.md)
+[![版本](https://img.shields.io/badge/版本-1.4.1-156653.svg)](./CHANGELOG.md)
 [![支持平台](https://img.shields.io/badge/平台-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20BSD-2b6cb0.svg)](#快速安装)
 [![密码学信任](https://img.shields.io/badge/发行签名-ML--DSA--65%20%2B%20Ed25519-6b46c1.svg)](#安全与完整性验证)
-[![默认代理](https://img.shields.io/badge/默认代理-Ziokt%20社区多跳%20%7C%20断网防泄露-d97706.svg)](#默认隐私保护与反溯源)
+[![默认代理](https://img.shields.io/badge/默认代理-Ziokt%20互惠社区多跳%20%7C%20断网防泄露-d97706.svg)](#默认隐私保护与反溯源)
 [![开放协议](https://img.shields.io/badge/开放标准-BagIt%20%7C%20OPDS%20%7C%20NNTP%20%7C%20Atom%2FRSS%20%7C%20MCP-0f766e.svg)](#开放协议与标准兼容)
 
 **[English](./README.md)** · **简体中文** · [核心能力](#核心能力) · [界面截图](#四端实测界面截图) · [系统架构](#系统架构) · [快速安装](#快速安装) · [性能压测](#大规模馆藏性能与内存基准) · [更新日志](./CHANGELOG.md)
@@ -30,7 +30,8 @@
 | **加密个人阅读资产** | 阅读进度、书签、读书笔记与藏书夹复用 `ziokt.library_personal` 采用 **HKDF-SHA256 + AES-GCM** 本地认证加密保存；支持基于 `ziokt.library_metadata` 的 BCP-47 多语言书目编目。 |
 | **Ziokt Netnews 与 NNTP** | 预置 `saveanna.general`、`saveanna.endangered`、`zhicang.library`、`zhicang.governance` 四大公共讨论组，支持 `References` 线索树回复、馆藏对象引用、本机回环 **RFC 3977 NNTP** 服务（兼容 Thunderbird / Pan / Slrn），以及基于签名事件流与持久化游标的**跨节点增量同步**。 |
 | **开放订阅与私有书目隔离** | 原生提供 **Atom 1.0**、**RSS 2.0**、**JSON Feed 1.1**、**OPML 2.0** 与 **OPDS 1.2**，内置匿名外部 RSS/Atom 阅读器（严禁 XML `DOCTYPE`/`ENTITY` 注入）。未携带管理密钥访问 `/feeds/*` 时默认以 `@anonymous` 视图输出，私有馆藏绝不泄露；支持逐书独立切换 `private` / `public`。 |
-| **默认 Ziokt 社区多跳代理** | 默认启用 **`ziokt_multihop`** 模式——直接复用 Ziokt 原生 **2–4 跳嵌套 TLS 1.3 `MemoryBIO` 社区对等代理**（`ziokt.peer_proxy` + `ziokt.peer_directory`），强制证书指纹钉扎与远端 DNS，并内置回环 RFC 1928 SOCKS5 桥接供 BitTorrent 复用。未配置社区多跳节点时自动回退至 **Tor / I2P**，均不可用时默认**断网拦截（Fail-Closed）**，绝不静默暴露真实 IP。 |
+| **互惠式 Ziokt 社区多跳代理** | 默认启用 **`ziokt_multihop`** 模式——**只要使用社区多跳，本机即自动作为受资源限额保护的 mTLS 1.3 社区中继节点加入社区多跳网络**（`ziokt.peer_proxy` + `ziokt.peer_directory`，零内容密钥暴露），自动签发 `ziokt.peer-advert.v1` 广告记录，支持去中心化签名 **Peer Card** 交换与共享策略 `PeerDirectory` Gossip、2–4 跳嵌套 TLS 1.3 路由（自动排除自身）以及内置回环 SOCKS5 桥接。无多跳对端时自动回退至 **Tor / I2P**，均不可用时默认**断网拦截（Fail-Closed）**。 |
+| **移动端与桌面端响应式网页界面** | 全面适配手机与平板触控浏览（`/library`、`/`、`/desktop`、`/explorer`、`/manage`）：固定底部应用导航栏、单栏分段视图切换（书架/阅读/笔记、新闻组/主题/正文）、侧滑筛选抽屉、移动端卡片式目录与区块列表、安全区适配与 44px 触控热区，全页面 `390×844` CI 实测零横向溢出。 |
 | **SaveAnna 多验证者共识链** | 纯 Python 跨平台共识引擎（`chain_node.py`，100% 兼容 Ziokt 区块浏览器 `ChainExplorer`）：支持 Ed25519 提议者区块签名、Merkle `tx_root`、M-of-N 见证提交、权限与撤销校验、同高双签（Equivocation）密码学取证、基于 PoS 权益重链的原子分叉重组（Reorg）与 `≥ 2/3` 权益终局检查点（`finalized_height`），配套联邦 M-of-N 治理（`governance.py`）。 |
 | **Elephant 跨故障域纠删冷备** | 默认启用闲置硬盘池并严守 **1.5 GiB** 磁盘安全底线；入库 `≤ 32 MiB` 馆藏自动生成 **GF(2⁸) Cauchy RS(4,2)** 纠删冷备；支持注册独立对等节点与冷备盘构成多故障域，自动反亲和分布分片、远端拉片与自愈；配套 **RFC 8493 BagIt** 标准归档与签名位腐烂巡检（Bit-Rot Scrubbing）。 |
 | **Swarmholler 与通用搬运迁移** | 本地离线 SQLite **FTS5 + BM25** 检索引擎（25,386+ 目录秒级建库、毫秒级检索、中文子串回退）；一键导入/导出 **Calibre**、**Zotero**、**qBittorrent**、**BagIt**、**OPDS**、**BibTeX** 与跨平台 `.zcmigrate.zip` 整机迁移包。 |
@@ -40,13 +41,19 @@
 
 ## 四端实测界面截图
 
-以下截图均由 GitHub Actions 在 **Linux**、**Windows**、**macOS (Apple Silicon)** 与 **FreeBSD 14.2** 真实图形环境中自动运行端到端校验产出（完整 46 张四端截图与 JSON 报告见发行包 `zhicang-1.4.0-gui-screenshots.zip`）：
+以下截图均由 GitHub Actions 在 **Linux**、**Windows**、**macOS (Apple Silicon)**、**FreeBSD 14.2** 及 **移动端网页 (`390×844` 触控视口)** 真实图形环境中自动运行端到端校验产出（完整截图集与 JSON 报告见发行包 `zhicang-1.4.1-gui-screenshots.zip`）：
 
 | Windows · 独立图书馆与 EPUB 3 阅读器 (`/library`) | Linux · 暗色主题新闻组与多语言桌面工作台 (Qt6) |
 | :---: | :---: |
 | ![Windows Web Library Reader](docs/screenshots/web-windows-library-epub.png) | ![Linux Qt6 Dark Newsgroups](docs/screenshots/qt-linux-dark-newsgroups-en.png) |
 | **macOS Apple Silicon · 漫画 CBZ 羊皮纸阅读模式 (`/library`)** | **FreeBSD 14.2 · 原生 PyQt6 桌面客户端与真实守护进程** |
 | ![macOS Library Comic Reader](docs/screenshots/web-darwin-library-comic.png) | ![FreeBSD 14.2 Native PyQt6](docs/screenshots/qt-freebsd-light-reader-comic.png) |
+
+### 移动端网页界面实测截图（`390×844` 触控视口 · 全页零横向溢出）
+
+| 观察站卡片目录 (`/`) | 图书馆全屏阅读 (`/library`) | 新闻组正文视图 (`/library`) | 工作台与侧滑筛选 (`/desktop`) |
+| :---: | :---: | :---: | :---: |
+| ![移动端观察站首页](docs/screenshots/web-linux-mobile-home.png) | ![移动端图书馆阅读器](docs/screenshots/web-linux-mobile-library-reader.png) | ![移动端新闻组](docs/screenshots/web-linux-mobile-library-news.png) | ![移动端桌面工作台](docs/screenshots/web-linux-mobile-desktop.png) |
 
 ---
 
@@ -86,7 +93,7 @@ curl -fsSL https://cp.2u.quest/zhicang/install.sh | bash
 ```powershell
 irm https://cp.2u.quest/zhicang/install.ps1 | iex
 # 或使用本地发行包一键安装 Qt6 桌面端与开始菜单快捷方式
-.\install.ps1 -BundlePath .\zhicang-1.4.0.zsa -InstallQt -InstallShortcut
+.\install.ps1 -BundlePath .\zhicang-1.4.1.zsa -InstallQt -InstallShortcut
 ```
 
 ### 从源码或 `.zsa` 归档直接运行（任意系统，Python 3.11+）
@@ -94,7 +101,7 @@ irm https://cp.2u.quest/zhicang/install.ps1 | iex
 所有发行归档均采用通用标准 `ZIP_DEFLATED`，系统自带 `unzip` 或 Python `zipfile` 均可 100% 完整解压：
 
 ```bash
-unzip zhicang-1.4.0.zsa -d ./zhicang-release
+unzip zhicang-1.4.1.zsa -d ./zhicang-release
 cd ./zhicang-release/zhicang
 python3 -m pip install -r requirements.txt      # 安装 Qt6 桌面端请改用 requirements-gui.txt
 python3 run.py                                  # 仅监听回环地址 127.0.0.1:8791
@@ -119,6 +126,8 @@ python3 run.py                                  # 仅监听回环地址 127.0.0.
   ```bash
   python3 cli.py status --lang zh-CN
   python3 cli.py privacy status
+  python3 cli.py privacy peer-card > my-relay-card.json
+  python3 cli.py privacy join-peer peer-relay-card.json
   python3 cli.py library import ./book.epub
   python3 cli.py library visibility <book_id> public   # 显式公开单本馆藏至本地订阅源
   python3 cli.py news groups
@@ -133,7 +142,7 @@ python3 run.py                                  # 仅监听回环地址 127.0.0.
 
 知藏默认运行于 **Fail-Closed（断网防泄露）** 策略（`mode: "ziokt_multihop"`，`allow_clearnet_fallback: false`）：
 
-1. **Ziokt 社区多跳代理（默认首选）**：经 `ziokt.peer_proxy` / `ziokt.peer_directory` 通过 2–4 跳嵌套 TLS 1.3 `MemoryBIO` 社区中继转发流量，校验每跳证书 SHA-256 指纹且禁止本机 DNS 泄露；BitTorrent 会话经内置回环 RFC 1928 SOCKS5 桥接走多跳通道，自动开启 `anonymous_mode` 并禁用 UDP DHT/UPnP/LSD。
+1. **互惠式 Ziokt 社区多跳网络（默认首选）**：**每个使用社区多跳的知藏用户，自身都是社区多跳网络的一部分。** 独立节点启动时即自动生成持久化 Ed25519 + mTLS 1.3 凭证（`private/multihop/`），自动启动受资源限额（最大连接数/流量/时长）约束的 `ziokt.peer_proxy.proxy_server` + `ziokt.peer_directory` 社区中继（零内容密钥暴露），并签发 `ziokt.peer-advert.v1` 节点广告；对外流量经共享策略 `PeerDirectory` Gossip 或签名 **Peer Card** 选出的 2–4 跳嵌套 TLS 1.3 `MemoryBIO` 节点转发（自动排除本机），强制证书指纹钉扎与远端 DNS，BitTorrent 经内置回环 SOCKS5 桥接走多跳通道。关闭互惠中继参与将自动禁用社区多跳出站。
 2. **自动匿名回退**：若尚未配置社区多跳中继或目录，自动探测并切换至本机已运行的 **Tor**（`9050`/`9150`）或 **I2P**（`7656`/`4444`）。
 3. **严守断网底线**：若多跳代理与 Tor/I2P 均不可达，默认直接拦截明网外连（`PRIVACY_BLOCKED`），仅在运维人员显式开启 `ZC_ALLOW_CLEARNET=1` 或 `clearnet_opt_in` 时才允许明网通信。
 

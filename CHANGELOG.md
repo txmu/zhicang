@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [1.4.1] - 2026-12-26
+
+### Added
+- **Reciprocal Ziokt Community Multi-Hop Network Participation (`privacy.py`, `app.py`, `cli.py`, `gui_core.py`, `gui_qt.py`, `gui_tk.py`, `desktop.html`, `manage.html`, `i18n.py`)**:
+  - Every standalone Zhicang user using `ziokt_multihop` now **automatically participates as a live, bounded mTLS 1.3 relay hop** inside the Ziokt Community Multi-Hop network (holding zero community content keys, bounded by `max_connections`/`max_bytes`/`max_seconds`, strictly protected by `ziokt.protocol.make_private` on POSIX & Windows DACLs).
+  - Auto-provisions persistent Ed25519 signing identity + ECDSA P-256 CA & TLS 1.3 leaf cert under `private/multihop/`, auto-starts `ziokt.peer_proxy.proxy_server` + `ziokt.peer_directory.PeerDirectory` + `DiscoveryWorker` on daemon startup (strictly disabled in `HOSTED` mode), and isolates `PeerDirectory` SQLite roots per `(owner, community_id)` to prevent rollback collisions while preserving per-community rollback protection.
+  - Enforces **reciprocal participation**: disabling `multihop_participate_as_relay` blocks `ziokt_multihop` outbound routing (`multihop_requires_reciprocal_relay`).
+  - Added signed decentralized **Peer Cards** (`Ziokt/Zhicang/multihop-peer-card/v1`) and shared-policy community mesh enrollment (`create_community_mesh_policy` / `join_community_mesh`), exposed via `/api/privacy` (`relay_start`, `relay_stop`, `relay_sync`, `peer_card`, `join_peer`, `join_mesh`), `cli.py privacy relay|peer-card|join-peer`, Qt6/Tk/Web Privacy tabs, and status bars.
+  - Added real 3-node reciprocal mesh + 3-node Peer Card end-to-end TLS 1.3 forwarding verification in `test_v14.py` (all 3 nodes simultaneously act as both multi-hop clients and relays for each other, automatically excluding self).
+- **Mobile Web UI Overhaul (`library.html`, `index.html`, `desktop.html`, `explorer.html`, `manage.html`, `ci_verify_gui.py`)**:
+  - **`/library`**: Added compact collapsible mobile header + menu drawer, native-app style fixed bottom navigation bar with safe-area insets (`env(safe-area-inset-bottom)`), per-view segmented sub-pane switchers (`Shelf / Reader / Notes`, `Groups / Threads / Article`, `Feeds / Preview`) with automatic pane switching on tap, 44px touch targets, and 16px mobile inputs preventing iOS zoom.
+  - **`/` & `/explorer`**: Replaced rigid fixed-height nav headers with horizontally scrollable pill bars and transformed wide data tables into responsive `data-label` card lists below `680px` / `640px` for zero horizontal scrolling on phones.
+  - **`/desktop`**: Unlocked mobile vertical scrolling, added a slide-over mobile filter drawer (`#btnMobFilters` + backdrop) restoring full sidebar filtering on smartphones, plus live reciprocal multi-hop relay & Peer Card controls in Tab 4.
+  - **`/manage`**: Mobile pill navigation, full-width 16px touch controls, and a dedicated Reciprocal Multi-Hop Relay management section.
+  - Extended `ci_verify_gui.py` with automated `390×844` touch-viewport Playwright checks across `/`, `/library`, `/desktop`, and `/explorer` asserting zero horizontal overflow and capturing mobile screenshots across OSes.
+
+---
+
 ## [1.4.0] - 2026-12-26
 
 ### Fixed
